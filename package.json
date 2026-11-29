@@ -1,0 +1,24 @@
+{
+  "name": "cafe-management",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run build -w @cafe/contracts && concurrently -k -n API,WEB \"npm run dev -w @cafe/api\" \"npm run dev -w @cafe/web\"",
+    "build": "npm run build -w @cafe/contracts && npm run build -w @cafe/api && npm run build -w @cafe/web",
+    "typecheck": "npm run build -w @cafe/contracts && npm run typecheck -w @cafe/api && npm run typecheck -w @cafe/web",
+    "db:generate": "npm run db:generate -w @cafe/api",
+    "db:migrate": "npm run db:migrate -w @cafe/api",
+    "db:seed": "npm run db:seed -w @cafe/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "~5.9.3"
+  }
+}

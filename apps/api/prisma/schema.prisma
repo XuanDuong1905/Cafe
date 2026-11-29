@@ -1,0 +1,16 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model MenuItem {
+  id        String  @id @default(cuid())
+  code      String  @unique
+  name      String
+  priceVnd  Int
+  available Boolean @default(true)
+}
