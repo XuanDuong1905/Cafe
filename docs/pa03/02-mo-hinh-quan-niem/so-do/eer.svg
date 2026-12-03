@@ -1,0 +1,605 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="2820" height="2200" viewBox="0 0 2820 2200">
+<defs>
+  <style>text { font-family: "Segoe UI", Arial, sans-serif; }</style>
+  <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+    <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.10"/>
+  </filter>
+  <linearGradient id="bannerGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+    <stop offset="0%" stop-color="#0F172A"/>
+    <stop offset="55%" stop-color="#1E3A8A"/>
+    <stop offset="100%" stop-color="#0369A1"/>
+  </linearGradient>
+</defs>
+<rect width="2820" height="2200" fill="#F8FAFC"/>
+<rect x="36" y="20" width="2748" height="92" rx="14" fill="url(#bannerGrad)"/>
+<text x="68" y="61" font-size="27" font-weight="800" fill="#FFFFFF" letter-spacing="0.4">MÔ HÌNH QUAN NIỆM (EER) — HỆ THỐNG QUẢN LÝ QUÁN CÀ PHÊ</text>
+<text x="68" y="92" font-size="15.5" font-weight="500" fill="#CBD5E1">Tài liệu Thiết kế (PA03 · Mục 2) · Hệ thống Quản lý Quán Cà phê · Nhóm 18 · Ký hiệu Crow&#x27;s Foot (IE) · 16 Thực thể ngữ nghĩa (14 bền vững + 2 tạm Redis TTL)</text>
+<rect x="36" y="132" width="844" height="650" rx="14" fill="#EEF2FF" stroke="#6366F1" stroke-width="2"/>
+<path d="M 50,132 L 866,132 Q 880,132 880,146 L 880,170 L 36,170 L 36,146 Q 36,132 50,132 Z" fill="#4F46E5"/>
+<text x="54" y="157" font-size="13.5" font-weight="700" fill="#FFFFFF">1. ĐỊNH DANH &amp; PHÂN QUYỀN (CN-10, CN-13 · QD-02)</text>
+<rect x="1020" y="132" width="920" height="650" rx="14" fill="#F0F9FF" stroke="#0284C7" stroke-width="2"/>
+<path d="M 1034,132 L 1926,132 Q 1940,132 1940,146 L 1940,170 L 1020,170 L 1020,146 Q 1020,132 1034,132 Z" fill="#0369A1"/>
+<text x="1038" y="157" font-size="13.5" font-weight="700" fill="#FFFFFF">3. BÀN, MÃ QR &amp; LƯỢT PHỤC VỤ (CN-01, CN-12 · QD-01)</text>
+<rect x="2080" y="132" width="704" height="650" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-width="2" stroke-dasharray="10,6"/>
+<path d="M 2094,132 L 2770,132 Q 2784,132 2784,146 L 2784,170 L 2080,170 L 2080,146 Q 2080,132 2094,132 Z" fill="#B45309"/>
+<text x="2098" y="157" font-size="13.5" font-weight="700" fill="#FFFFFF">4. YÊU CẦU CHỜ DUYỆT [TẠM — REDIS TTL] (CN-02 · QD-01, QD-04, QD-12)</text>
+<rect x="36" y="905" width="844" height="1110" rx="14" fill="#FFF1F2" stroke="#E11D48" stroke-width="2"/>
+<path d="M 50,905 L 866,905 Q 880,905 880,919 L 880,943 L 36,943 L 36,919 Q 36,905 50,905 Z" fill="#BE123C"/>
+<text x="54" y="930" font-size="13.5" font-weight="700" fill="#FFFFFF">6. HÓA ĐƠN TÁCH MÓN &amp; THANH TOÁN (CN-09, CN-14, CN-15 · QD-09–QD-11)</text>
+<rect x="1020" y="905" width="920" height="1110" rx="14" fill="#F5F3FF" stroke="#7C3AED" stroke-width="2"/>
+<path d="M 1034,905 L 1926,905 Q 1940,905 1940,919 L 1940,943 L 1020,943 L 1020,919 Q 1020,905 1034,905 Z" fill="#6D28D9"/>
+<text x="1038" y="930" font-size="13.5" font-weight="700" fill="#FFFFFF">5. ĐƠN HÀNG, TIẾN ĐỘ &amp; NHẬT KÝ XỬ LÝ (CN-02–CN-08 · QD-04–QD-08)</text>
+<rect x="2080" y="905" width="704" height="765" rx="14" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+<path d="M 2094,905 L 2770,905 Q 2784,905 2784,919 L 2784,943 L 2080,943 L 2080,919 Q 2080,905 2094,905 Z" fill="#047857"/>
+<text x="2098" y="930" font-size="13.5" font-weight="700" fill="#FFFFFF">2. THỰC ĐƠN &amp; GIÁ BÁN (CN-01, CN-11 · QD-03)</text>
+<rect x="2080" y="1696" width="704" height="319" rx="12" fill="#FFFFFF" stroke="#475569" stroke-width="1.8" filter="url(#cardShadow)"/>
+<path d="M 2092,1696 L 2772,1696 Q 2784,1696 2784,1708 L 2784,1732 L 2080,1732 L 2080,1708 Q 2080,1696 2092,1696 Z" fill="#1E293B"/>
+<text x="2096" y="1720" font-size="13" font-weight="700" fill="#FFFFFF">RÀNG BUỘC TOÀN VẸN &amp; GIỚI HẠN BẢN ĐẦU (QD-01–QD-12)</text>
+<text x="2096" y="1760" font-size="12.2" fill="#1E293B">• Mỗi Bàn có tối đa 01 Lượt phục vụ đang mở (DANG_MO); cấm ngừng dùng bàn còn lượt mở.</text>
+<text x="2096" y="1791" font-size="12.2" fill="#1E293B">• Khách thuộc Lượt cũ bị cô lập hoàn toàn khỏi Đơn hàng của Lượt mới trên cùng bàn (TC-11).</text>
+<text x="2096" y="1822" font-size="12.2" fill="#1E293B">• Tách bạch 3 chiều: Yêu cầu chờ duyệt · Vòng đời dòng món (tiến độ + ngoại lệ) · Thanh toán.</text>
+<text x="2096" y="1853" font-size="12.2" fill="#1E293B">• Tổng số lượng phân bổ trên các Hóa đơn (CHO_THU / DA_THU) ≤ số lượng hiệu lực Dòng món.</text>
+<text x="2096" y="1884" font-size="12.2" fill="#1E293B">• Tại một thời điểm mỗi Đơn có tối đa 01 Hóa đơn CHO_THU; chỉ chốt cho món đã SERVED.</text>
+<text x="2096" y="1915" font-size="12.2" fill="#1E293B">• Đóng lượt khi trả hết, mọi món chưa hủy đã giao, không còn món CHO_XU_LY hay PENDING.</text>
+<text x="2096" y="1946" font-size="12.2" fill="#1E293B">• Doanh thu theo thời điểm Giao dịch; số đơn hoàn tất theo thời điểm Đơn trả hết (QD-11).</text>
+<text x="2096" y="1977" font-size="12.2" fill="#1E293B">• Ngoài phạm vi bản đầu: Topping có cấu trúc, Chuyển bàn, Kho, Đa chi nhánh, Giảm giá/Phụ phí.</text>
+<rect x="58" y="202" width="345" height="168" rx="10" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2.2" filter="url(#cardShadow)"/>
+<path d="M 68,202 L 393,202 Q 403,202 403,212 L 403,250 L 58,250 L 58,212 Q 58,202 68,202 Z" fill="#4338CA"/>
+<text x="72" y="224" font-size="14.5" font-weight="800" fill="#FFFFFF">VAI TRÒ</text>
+<text x="72" y="242" font-size="11.5" font-weight="500" fill="#E2E8F0">Role</text>
+<rect x="72" y="261" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="85" y="273" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="106" y="274" font-size="12.2" font-weight="700" fill="#0F172A">mã vai trò (QUAN_LY | PHUC_VU | PHA_CHE)</text>
+<rect x="72" y="290" width="26" height="17" rx="4" fill="#DBEAFE"/>
+<text x="85" y="302" text-anchor="middle" font-size="10" font-weight="800" fill="#1E40AF">DN</text>
+<text x="106" y="303" font-size="12.2" font-weight="400" fill="#334155">tên vai trò</text>
+<circle cx="85" cy="328" r="2.6" fill="#94A3B8"/>
+<text x="106" y="332" font-size="12.2" font-weight="400" fill="#334155">mô tả quyền hạn</text>
+<rect x="514" y="202" width="342" height="258" rx="10" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2.2" filter="url(#cardShadow)"/>
+<path d="M 524,202 L 846,202 Q 856,202 856,212 L 856,250 L 514,250 L 514,212 Q 514,202 524,202 Z" fill="#4338CA"/>
+<text x="528" y="224" font-size="14.5" font-weight="800" fill="#FFFFFF">TÀI KHOẢN NỘI BỘ</text>
+<text x="528" y="242" font-size="11.5" font-weight="500" fill="#E2E8F0">User Account</text>
+<rect x="528" y="261" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="541" y="273" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="562" y="274" font-size="12.2" font-weight="700" fill="#0F172A">mã tài khoản</text>
+<rect x="528" y="290" width="26" height="17" rx="4" fill="#DBEAFE"/>
+<text x="541" y="302" text-anchor="middle" font-size="10" font-weight="800" fill="#1E40AF">DN</text>
+<text x="562" y="303" font-size="12.2" font-weight="400" fill="#334155">tên đăng nhập (không trùng)</text>
+<circle cx="541" cy="328" r="2.6" fill="#94A3B8"/>
+<text x="562" y="332" font-size="12.2" font-weight="400" fill="#334155">mật khẩu xác thực</text>
+<circle cx="541" cy="357" r="2.6" fill="#94A3B8"/>
+<text x="562" y="361" font-size="12.2" font-weight="400" fill="#334155">họ tên hiển thị</text>
+<rect x="528" y="377" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="541" y="389" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="562" y="390" font-size="12.2" font-weight="400" fill="#334155">trạng thái (HOAT_DONG | BI_KHOA)</text>
+<circle cx="541" cy="415" r="2.6" fill="#94A3B8"/>
+<text x="562" y="419" font-size="12.2" font-weight="400" fill="#334155">thời điểm tạo tài khoản</text>
+<rect x="58" y="532" width="365" height="228" rx="10" fill="#FFFFFF" stroke="#6366F1" stroke-width="2.2" filter="url(#cardShadow)"/>
+<rect x="62" y="536" width="357" height="220" rx="7" fill="none" stroke="#6366F1" stroke-width="1" stroke-opacity="0.55"/>
+<path d="M 68,532 L 413,532 Q 423,532 423,542 L 423,580 L 58,580 L 58,542 Q 58,532 68,532 Z" fill="#4F46E5"/>
+<text x="72" y="554" font-size="14.5" font-weight="800" fill="#FFFFFF">PHIÊN ĐĂNG NHẬP</text>
+<text x="72" y="572" font-size="11.5" font-weight="500" fill="#E2E8F0">Auth Session · Thực thể yếu</text>
+<rect x="72" y="591" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="85" y="603" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="106" y="604" font-size="12.2" font-weight="700" fill="#0F172A">mã phiên đăng nhập</text>
+<rect x="72" y="620" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="85" y="632" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="106" y="633" font-size="12.2" font-weight="400" fill="#334155">trạng thái phiên (HIEU_LUC | DA_THU_HOI)</text>
+<circle cx="85" cy="658" r="2.6" fill="#94A3B8"/>
+<text x="106" y="662" font-size="12.2" font-weight="400" fill="#334155">thời điểm bắt đầu (đăng nhập)</text>
+<circle cx="85" cy="687" r="2.6" fill="#94A3B8"/>
+<text x="106" y="691" font-size="12.2" font-weight="400" fill="#334155">thời điểm hết hạn</text>
+<circle cx="85" cy="716" r="2.6" fill="#94A3B8"/>
+<text x="106" y="720" font-size="12.2" font-weight="400" fill="#334155">thời điểm thu hồi (đăng xuất / khóa)</text>
+<rect x="1046" y="202" width="356" height="232" rx="10" fill="#FFFFFF" stroke="#0284C7" stroke-width="2.2" filter="url(#cardShadow)"/>
+<path d="M 1056,202 L 1392,202 Q 1402,202 1402,212 L 1402,250 L 1046,250 L 1046,212 Q 1046,202 1056,202 Z" fill="#0369A1"/>
+<text x="1060" y="224" font-size="14.5" font-weight="800" fill="#FFFFFF">LƯỢT PHỤC VỤ</text>
+<text x="1060" y="242" font-size="11.5" font-weight="500" fill="#E2E8F0">Table Session</text>
+<rect x="1060" y="261" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="1073" y="273" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="1094" y="274" font-size="12.2" font-weight="700" fill="#0F172A">mã lượt phục vụ</text>
+<rect x="1060" y="290" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="1073" y="302" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="1094" y="303" font-size="12.2" font-weight="400" fill="#334155">trạng thái lượt (DANG_MO | DA_KET_THUC)</text>
+<circle cx="1073" cy="328" r="2.6" fill="#94A3B8"/>
+<text x="1094" y="332" font-size="12.2" font-weight="400" fill="#334155">thời điểm mở lượt</text>
+<circle cx="1073" cy="357" r="2.6" fill="#94A3B8"/>
+<text x="1094" y="361" font-size="12.2" font-weight="400" fill="#334155">thời điểm kết thúc lượt</text>
+<circle cx="1073" cy="386" r="2.6" fill="#94A3B8"/>
+<text x="1094" y="390" font-size="12.2" font-weight="400" fill="#334155">lý do kết thúc (thu đủ / rỗng / hủy hết)</text>
+<rect x="1560" y="202" width="355" height="232" rx="10" fill="#FFFFFF" stroke="#0284C7" stroke-width="2.2" filter="url(#cardShadow)"/>
+<path d="M 1570,202 L 1905,202 Q 1915,202 1915,212 L 1915,250 L 1560,250 L 1560,212 Q 1560,202 1570,202 Z" fill="#0369A1"/>
+<text x="1574" y="224" font-size="14.5" font-weight="800" fill="#FFFFFF">BÀN</text>
+<text x="1574" y="242" font-size="11.5" font-weight="500" fill="#E2E8F0">Table</text>
+<rect x="1574" y="261" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="1587" y="273" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="1608" y="274" font-size="12.2" font-weight="700" fill="#0F172A">mã bàn</text>
+<rect x="1574" y="290" width="26" height="17" rx="4" fill="#DBEAFE"/>
+<text x="1587" y="302" text-anchor="middle" font-size="10" font-weight="800" fill="#1E40AF">DN</text>
+<text x="1608" y="303" font-size="12.2" font-weight="400" fill="#334155">số hiệu / tên bàn</text>
+<rect x="1574" y="319" width="26" height="17" rx="4" fill="#DBEAFE"/>
+<text x="1587" y="331" text-anchor="middle" font-size="10" font-weight="800" fill="#1E40AF">DN</text>
+<text x="1608" y="332" font-size="12.2" font-weight="400" fill="#334155">mã QR tĩnh định danh bàn</text>
+<rect x="1574" y="348" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="1587" y="360" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="1608" y="361" font-size="12.2" font-weight="400" fill="#334155">tình trạng dùng (DANG_DUNG | NGUNG_DUNG)</text>
+<rect x="1574" y="377" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="1587" y="389" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="1608" y="390" font-size="12.2" font-weight="400" fill="#334155">trạng thái (TRONG | CO_KHACH | CHO_TT)</text>
+<rect x="1510" y="552" width="405" height="192" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="2.2" filter="url(#cardShadow)"/>
+<rect x="1514" y="556" width="397" height="184" rx="7" fill="none" stroke="#0EA5E9" stroke-width="1" stroke-opacity="0.55"/>
+<path d="M 1520,552 L 1905,552 Q 1915,552 1915,562 L 1915,600 L 1510,600 L 1510,562 Q 1510,552 1520,552 Z" fill="#0284C7"/>
+<text x="1524" y="574" font-size="14.5" font-weight="800" fill="#FFFFFF">QUYỀN THAM GIA LƯỢT</text>
+<text x="1524" y="592" font-size="11.5" font-weight="500" fill="#E2E8F0">Guest Session Access · Thực thể yếu</text>
+<rect x="1524" y="611" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="1537" y="623" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="1558" y="624" font-size="12.2" font-weight="700" fill="#0F172A">mã quyền tham gia lượt (phiên khách)</text>
+<rect x="1524" y="640" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="1537" y="652" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="1558" y="653" font-size="12.2" font-weight="400" fill="#334155">trạng thái (HIEU_LUC | HET_HIEU_LUC)</text>
+<circle cx="1537" cy="678" r="2.6" fill="#94A3B8"/>
+<text x="1558" y="682" font-size="12.2" font-weight="400" fill="#334155">thời điểm cấp quyền tham gia</text>
+<rect x="2116" y="202" width="632" height="212" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="2.2" stroke-dasharray="7,4" filter="url(#cardShadow)"/>
+<path d="M 2126,202 L 2738,202 Q 2748,202 2748,212 L 2748,250 L 2116,250 L 2116,212 Q 2116,202 2126,202 Z" fill="#B45309"/>
+<text x="2130" y="224" font-size="14.5" font-weight="800" fill="#FFFFFF">YÊU CẦU ĐẶT MÓN CHỜ DUYỆT</text>
+<text x="2130" y="242" font-size="11.5" font-weight="500" fill="#E2E8F0">Pending Order Request · Tạm (Redis TTL)</text>
+<rect x="2130" y="261" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="2143" y="273" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="2164" y="274" font-size="12.2" font-weight="700" fill="#0F172A">mã yêu cầu tạm (định danh chống gửi trùng)</text>
+<rect x="2130" y="290" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="2143" y="302" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="2164" y="303" font-size="12.2" font-weight="400" fill="#334155">trạng thái (PENDING | DA_DUYET | DA_HUY | HET_HAN)</text>
+<circle cx="2143" cy="328" r="2.6" fill="#94A3B8"/>
+<text x="2164" y="332" font-size="12.2" font-weight="400" fill="#334155">thời điểm khách gửi yêu cầu</text>
+<circle cx="2143" cy="357" r="2.6" fill="#94A3B8"/>
+<text x="2164" y="361" font-size="12.2" font-weight="400" fill="#334155">thời điểm hết hạn tự động (TTL)</text>
+<rect x="2116" y="532" width="632" height="212" rx="10" fill="#FFFFFF" stroke="#F59E0B" stroke-width="2.2" stroke-dasharray="7,4" filter="url(#cardShadow)"/>
+<rect x="2120" y="536" width="624" height="204" rx="7" fill="none" stroke="#F59E0B" stroke-width="1" stroke-opacity="0.55" stroke-dasharray="7,4"/>
+<path d="M 2126,532 L 2738,532 Q 2748,532 2748,542 L 2748,580 L 2116,580 L 2116,542 Q 2116,532 2126,532 Z" fill="#D97706"/>
+<text x="2130" y="554" font-size="14.5" font-weight="800" fill="#FFFFFF">DÒNG YÊU CẦU TẠM</text>
+<text x="2130" y="572" font-size="11.5" font-weight="500" fill="#E2E8F0">Pending Order Item · Yếu / Tạm (Redis)</text>
+<rect x="2130" y="591" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="2143" y="603" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="2164" y="604" font-size="12.2" font-weight="700" fill="#0F172A">số thứ tự dòng trong yêu cầu tạm</text>
+<circle cx="2143" cy="629" r="2.6" fill="#94A3B8"/>
+<text x="2164" y="633" font-size="12.2" font-weight="400" fill="#334155">số lượng đặt (nguyên dương)</text>
+<circle cx="2143" cy="658" r="2.6" fill="#94A3B8"/>
+<text x="2164" y="662" font-size="12.2" font-weight="400" fill="#334155">đơn giá khách xác nhận lúc gửi (VND)</text>
+<circle cx="2143" cy="687" r="2.6" fill="#94A3B8"/>
+<text x="2164" y="691" font-size="12.2" font-weight="400" fill="#334155">ghi chú tự do cho món</text>
+<rect x="2116" y="990" width="632" height="232" rx="10" fill="#FFFFFF" stroke="#059669" stroke-width="2.2" filter="url(#cardShadow)"/>
+<path d="M 2126,990 L 2738,990 Q 2748,990 2748,1000 L 2748,1038 L 2116,1038 L 2116,1000 Q 2116,990 2126,990 Z" fill="#047857"/>
+<text x="2130" y="1012" font-size="14.5" font-weight="800" fill="#FFFFFF">MÓN</text>
+<text x="2130" y="1030" font-size="11.5" font-weight="500" fill="#E2E8F0">Menu Item / Dish</text>
+<rect x="2130" y="1049" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="2143" y="1061" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="2164" y="1062" font-size="12.2" font-weight="700" fill="#0F172A">mã món</text>
+<circle cx="2143" cy="1087" r="2.6" fill="#94A3B8"/>
+<text x="2164" y="1091" font-size="12.2" font-weight="400" fill="#334155">tên món</text>
+<circle cx="2143" cy="1116" r="2.6" fill="#94A3B8"/>
+<text x="2164" y="1120" font-size="12.2" font-weight="400" fill="#334155">mô tả món</text>
+<circle cx="2143" cy="1145" r="2.6" fill="#94A3B8"/>
+<text x="2164" y="1149" font-size="12.2" font-weight="400" fill="#334155">giá bán hiện hành (VND, nguyên dương)</text>
+<rect x="2130" y="1165" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="2143" y="1177" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="2164" y="1178" font-size="12.2" font-weight="400" fill="#334155">tình trạng phục vụ (CON_MON | TAM_HET | NGUNG_BAN)</text>
+<rect x="2116" y="1412" width="632" height="212" rx="10" fill="#FFFFFF" stroke="#059669" stroke-width="2.2" filter="url(#cardShadow)"/>
+<path d="M 2126,1412 L 2738,1412 Q 2748,1412 2748,1422 L 2748,1460 L 2116,1460 L 2116,1422 Q 2116,1412 2126,1412 Z" fill="#047857"/>
+<text x="2130" y="1434" font-size="14.5" font-weight="800" fill="#FFFFFF">NHÓM MÓN</text>
+<text x="2130" y="1452" font-size="11.5" font-weight="500" fill="#E2E8F0">Menu Category</text>
+<rect x="2130" y="1471" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="2143" y="1483" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="2164" y="1484" font-size="12.2" font-weight="700" fill="#0F172A">mã nhóm món</text>
+<rect x="2130" y="1500" width="26" height="17" rx="4" fill="#DBEAFE"/>
+<text x="2143" y="1512" text-anchor="middle" font-size="10" font-weight="800" fill="#1E40AF">DN</text>
+<text x="2164" y="1513" font-size="12.2" font-weight="400" fill="#334155">tên nhóm món</text>
+<circle cx="2143" cy="1538" r="2.6" fill="#94A3B8"/>
+<text x="2164" y="1542" font-size="12.2" font-weight="400" fill="#334155">thứ tự hiển thị</text>
+<rect x="2130" y="1558" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="2143" y="1570" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="2164" y="1571" font-size="12.2" font-weight="400" fill="#334155">trạng thái hiển thị (HOAT_DONG | AN)</text>
+<rect x="1068" y="990" width="730" height="204" rx="10" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2.2" filter="url(#cardShadow)"/>
+<path d="M 1078,990 L 1788,990 Q 1798,990 1798,1000 L 1798,1038 L 1068,1038 L 1068,1000 Q 1068,990 1078,990 Z" fill="#6D28D9"/>
+<text x="1082" y="1012" font-size="14.5" font-weight="800" fill="#FFFFFF">ĐƠN HÀNG</text>
+<text x="1082" y="1030" font-size="11.5" font-weight="500" fill="#E2E8F0">Order</text>
+<rect x="1082" y="1049" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="1095" y="1061" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="1116" y="1062" font-size="12.2" font-weight="700" fill="#0F172A">mã đơn hàng</text>
+<rect x="1082" y="1078" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="1095" y="1090" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="1116" y="1091" font-size="12.2" font-weight="400" fill="#334155">trạng thái đơn (DANG_MO | CHO_THANH_TOAN | DA_THANH_TOAN | DA_HUY)</text>
+<circle cx="1095" cy="1116" r="2.6" fill="#94A3B8"/>
+<text x="1116" y="1120" font-size="12.2" font-weight="400" fill="#334155">thời điểm tạo đơn (căn cứ tra cứu CN-14)</text>
+<circle cx="1095" cy="1145" r="2.6" fill="#94A3B8"/>
+<text x="1116" y="1149" font-size="12.2" font-weight="400" fill="#334155">thời điểm hoàn tất (khi trả hết — căn cứ đếm đơn hoàn tất CN-15)</text>
+<rect x="1068" y="1300" width="730" height="316" rx="10" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="2.2" filter="url(#cardShadow)"/>
+<rect x="1072" y="1304" width="722" height="308" rx="7" fill="none" stroke="#8B5CF6" stroke-width="1" stroke-opacity="0.55"/>
+<path d="M 1078,1300 L 1788,1300 Q 1798,1300 1798,1310 L 1798,1348 L 1068,1348 L 1068,1310 Q 1068,1300 1078,1300 Z" fill="#7C3AED"/>
+<text x="1082" y="1322" font-size="14.5" font-weight="800" fill="#FFFFFF">DÒNG MÓN</text>
+<text x="1082" y="1340" font-size="11.5" font-weight="500" fill="#E2E8F0">Order Item · Thực thể yếu</text>
+<rect x="1082" y="1359" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="1095" y="1371" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="1116" y="1372" font-size="12.2" font-weight="700" fill="#0F172A">mã dòng món</text>
+<rect x="1082" y="1388" width="26" height="17" rx="4" fill="#DBEAFE"/>
+<text x="1095" y="1400" text-anchor="middle" font-size="10" font-weight="800" fill="#1E40AF">DN</text>
+<text x="1116" y="1401" font-size="12.2" font-weight="400" fill="#334155">mã yêu cầu gửi + vị trí dòng (chống tạo trùng gửi lại / duyệt lại · QD-12)</text>
+<circle cx="1095" cy="1426" r="2.6" fill="#94A3B8"/>
+<text x="1116" y="1430" font-size="12.2" font-weight="400" fill="#334155">số lượng hiệu lực (nguyên dương)</text>
+<circle cx="1095" cy="1455" r="2.6" fill="#94A3B8"/>
+<text x="1116" y="1459" font-size="12.2" font-weight="400" fill="#334155">đơn giá đã chốt (VND — bất biến khi thực đơn đổi giá · QD-05)</text>
+<circle cx="1095" cy="1484" r="2.6" fill="#94A3B8"/>
+<text x="1116" y="1488" font-size="12.2" font-weight="400" fill="#334155">ghi chú tự do (bản đầu không có topping có cấu trúc)</text>
+<rect x="1082" y="1504" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="1095" y="1516" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="1116" y="1517" font-size="12.2" font-weight="400" fill="#334155">tiến độ pha chế/giao (CONFIRMED → PREPARING → READY → SERVED)</text>
+<rect x="1082" y="1533" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="1095" y="1545" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="1116" y="1546" font-size="12.2" font-weight="400" fill="#334155">tình trạng xử lý ngoại lệ (BINH_THUONG | CHO_XU_LY | DA_HUY)</text>
+<circle cx="1095" cy="1571" r="2.6" fill="#94A3B8"/>
+<text x="1116" y="1575" font-size="12.2" font-weight="400" fill="#334155">thời điểm ghi nhận dòng món</text>
+<rect x="1068" y="1732" width="730" height="252" rx="10" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="2.2" filter="url(#cardShadow)"/>
+<rect x="1072" y="1736" width="722" height="244" rx="7" fill="none" stroke="#8B5CF6" stroke-width="1" stroke-opacity="0.55"/>
+<path d="M 1078,1732 L 1788,1732 Q 1798,1732 1798,1742 L 1798,1780 L 1068,1780 L 1068,1742 Q 1068,1732 1078,1732 Z" fill="#7C3AED"/>
+<text x="1082" y="1754" font-size="14.5" font-weight="800" fill="#FFFFFF">NHẬT KÝ THAY ĐỔI DÒNG MÓN</text>
+<text x="1082" y="1772" font-size="11.5" font-weight="500" fill="#E2E8F0">Order Item Audit Log · Thực thể yếu</text>
+<rect x="1082" y="1791" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="1095" y="1803" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="1116" y="1804" font-size="12.2" font-weight="700" fill="#0F172A">mã bản ghi nhật ký</text>
+<circle cx="1095" cy="1829" r="2.6" fill="#94A3B8"/>
+<text x="1116" y="1833" font-size="12.2" font-weight="400" fill="#334155">loại sự kiện (SUA_SO_LUONG | SUA_GHI_CHU | HUY_MON | BAO_HET | DOI_TIEN_DO)</text>
+<circle cx="1095" cy="1858" r="2.6" fill="#94A3B8"/>
+<text x="1116" y="1862" font-size="12.2" font-weight="400" fill="#334155">giá trị trước / sau thay đổi</text>
+<circle cx="1095" cy="1887" r="2.6" fill="#94A3B8"/>
+<text x="1116" y="1891" font-size="12.2" font-weight="400" fill="#334155">lý do (ghi nhận khi sửa/hủy; bắt buộc khi báo không thể phục vụ · QD-07/08)</text>
+<circle cx="1095" cy="1916" r="2.6" fill="#94A3B8"/>
+<text x="1116" y="1920" font-size="12.2" font-weight="400" fill="#334155">thời điểm thực hiện · nguồn tác nhân (Nhân viên XOR Khách thuộc lượt)</text>
+<rect x="456" y="990" width="396" height="204" rx="10" fill="#FFFFFF" stroke="#E11D48" stroke-width="2.2" filter="url(#cardShadow)"/>
+<path d="M 466,990 L 842,990 Q 852,990 852,1000 L 852,1038 L 456,1038 L 456,1000 Q 456,990 466,990 Z" fill="#BE123C"/>
+<text x="470" y="1012" font-size="14.5" font-weight="800" fill="#FFFFFF">HÓA ĐƠN</text>
+<text x="470" y="1030" font-size="11.5" font-weight="500" fill="#E2E8F0">Invoice / Split Bill</text>
+<rect x="470" y="1049" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="483" y="1061" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="504" y="1062" font-size="12.2" font-weight="700" fill="#0F172A">mã hóa đơn</text>
+<rect x="470" y="1078" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="483" y="1090" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="504" y="1091" font-size="12.2" font-weight="400" fill="#334155">trạng thái (CHO_THU | DA_THU | DA_HUY)</text>
+<circle cx="483" cy="1116" r="2.6" fill="#94A3B8"/>
+<text x="504" y="1120" font-size="12.2" font-weight="400" fill="#334155">tổng tiền hóa đơn (VND)</text>
+<circle cx="483" cy="1145" r="2.6" fill="#94A3B8"/>
+<text x="504" y="1149" font-size="12.2" font-weight="400" fill="#334155">thời điểm lập hóa đơn</text>
+<rect x="456" y="1330" width="396" height="226" rx="10" fill="#FFFFFF" stroke="#F43F5E" stroke-width="2.2" filter="url(#cardShadow)"/>
+<rect x="460" y="1334" width="388" height="218" rx="7" fill="none" stroke="#F43F5E" stroke-width="1" stroke-opacity="0.55"/>
+<path d="M 466,1330 L 842,1330 Q 852,1330 852,1340 L 852,1378 L 456,1378 L 456,1340 Q 456,1330 466,1330 Z" fill="#E11D48"/>
+<text x="470" y="1352" font-size="14.5" font-weight="800" fill="#FFFFFF">MỤC PHÂN BỔ HÓA ĐƠN</text>
+<text x="470" y="1370" font-size="11.5" font-weight="500" fill="#E2E8F0">Invoice Allocation · Liên kết N–M</text>
+<rect x="470" y="1389" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="483" y="1401" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="504" y="1402" font-size="12.2" font-weight="700" fill="#0F172A">cặp (Hóa đơn, Dòng món)</text>
+<circle cx="483" cy="1427" r="2.6" fill="#94A3B8"/>
+<text x="504" y="1431" font-size="12.2" font-weight="400" fill="#334155">số lượng phân bổ (nguyên dương ≤ chưa trả)</text>
+<circle cx="483" cy="1456" r="2.6" fill="#94A3B8"/>
+<text x="504" y="1460" font-size="12.2" font-weight="400" fill="#334155">đơn giá đã chốt (VND, đối chiếu Dòng món)</text>
+<circle cx="483" cy="1485" r="2.6" fill="#94A3B8"/>
+<text x="504" y="1489" font-size="12.2" font-weight="400" fill="#334155">thành tiền mục (số lượng × đơn giá, VND)</text>
+<rect x="62" y="1726" width="588" height="258" rx="10" fill="#FFFFFF" stroke="#E11D48" stroke-width="2.2" filter="url(#cardShadow)"/>
+<path d="M 72,1726 L 640,1726 Q 650,1726 650,1736 L 650,1774 L 62,1774 L 62,1736 Q 62,1726 72,1726 Z" fill="#BE123C"/>
+<text x="76" y="1748" font-size="14.5" font-weight="800" fill="#FFFFFF">GIAO DỊCH THANH TOÁN</text>
+<text x="76" y="1766" font-size="11.5" font-weight="500" fill="#E2E8F0">Payment Transaction</text>
+<rect x="76" y="1785" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="89" y="1797" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="110" y="1798" font-size="12.2" font-weight="700" fill="#0F172A">mã giao dịch thanh toán</text>
+<rect x="76" y="1814" width="26" height="17" rx="4" fill="#DBEAFE"/>
+<text x="89" y="1826" text-anchor="middle" font-size="10" font-weight="800" fill="#1E40AF">DN</text>
+<text x="110" y="1827" font-size="12.2" font-weight="400" fill="#334155">mã yêu cầu thu tiền (chống ghi nhận thu trùng · QD-12)</text>
+<circle cx="89" cy="1852" r="2.6" fill="#94A3B8"/>
+<text x="110" y="1856" font-size="12.2" font-weight="400" fill="#334155">số tiền đã thu (VND — khớp tổng tiền Hóa đơn)</text>
+<circle cx="89" cy="1881" r="2.6" fill="#94A3B8"/>
+<text x="110" y="1885" font-size="12.2" font-weight="400" fill="#334155">phương thức (TIEN_MAT | CHUYEN_KHOAN xác nhận thủ công)</text>
+<circle cx="89" cy="1910" r="2.6" fill="#94A3B8"/>
+<text x="110" y="1914" font-size="12.2" font-weight="400" fill="#334155">thời điểm xác nhận thu (căn cứ tính doanh thu · QD-11)</text>
+<polyline points="818,460 818,850 945,850 945,1858 1068,1858" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="818,460 818,850 945,850 945,1858 1068,1858" fill="none" stroke="#64748B" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7,5"/>
+<line x1="826.0" y1="469.0" x2="810.0" y2="469.0" stroke="#64748B" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="818.0" cy="480.0" r="5.5" fill="#FFFFFF" stroke="#64748B" stroke-width="2.2"/>
+<text x="833.0" y="486.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#64748B" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..1</text>
+<line x1="1054.0" y1="1858.0" x2="1067.0" y2="1867.0" stroke="#64748B" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1054.0" y1="1858.0" x2="1067.0" y2="1858.0" stroke="#64748B" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1054.0" y1="1858.0" x2="1067.0" y2="1849.0" stroke="#64748B" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="1046.0" cy="1858.0" r="5.5" fill="#FFFFFF" stroke="#64748B" stroke-width="2.2"/>
+<text x="1044.0" y="1880.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#64748B" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="1875,744 1875,1858 1798,1858" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1875,744 1875,1858 1798,1858" fill="none" stroke="#0284C7" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7,5"/>
+<line x1="1883.0" y1="753.0" x2="1867.0" y2="753.0" stroke="#0284C7" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="1875.0" cy="764.0" r="5.5" fill="#FFFFFF" stroke="#0284C7" stroke-width="2.2"/>
+<text x="1890.0" y="770.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#0284C7" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..1</text>
+<line x1="1812.0" y1="1858.0" x2="1799.0" y2="1849.0" stroke="#0284C7" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1812.0" y1="1858.0" x2="1799.0" y2="1858.0" stroke="#0284C7" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1812.0" y1="1858.0" x2="1799.0" y2="1867.0" stroke="#0284C7" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="1820.0" cy="1858.0" r="5.5" fill="#FFFFFF" stroke="#0284C7" stroke-width="2.2"/>
+<text x="1822.0" y="1880.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0284C7" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="560,460 560,850 170,850 170,1726" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="560,460 560,850 170,850 170,1726" fill="none" stroke="#4F46E5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7,5"/>
+<line x1="568.0" y1="469.0" x2="552.0" y2="469.0" stroke="#4F46E5" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="568.0" y1="476.0" x2="552.0" y2="476.0" stroke="#4F46E5" stroke-width="2.3" stroke-linecap="round"/>
+<text x="575.0" y="486.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#4F46E5" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="170.0" y1="1712.0" x2="161.0" y2="1725.0" stroke="#4F46E5" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="170.0" y1="1712.0" x2="170.0" y2="1725.0" stroke="#4F46E5" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="170.0" y1="1712.0" x2="179.0" y2="1725.0" stroke="#4F46E5" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="170.0" cy="1704.0" r="5.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2.2"/>
+<text x="185.0" y="1708.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#4F46E5" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="665,460 665,990" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="665,460 665,990" fill="none" stroke="#4F46E5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7,5"/>
+<line x1="673.0" y1="469.0" x2="657.0" y2="469.0" stroke="#4F46E5" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="673.0" y1="476.0" x2="657.0" y2="476.0" stroke="#4F46E5" stroke-width="2.3" stroke-linecap="round"/>
+<text x="680.0" y="486.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#4F46E5" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="665.0" y1="976.0" x2="656.0" y2="989.0" stroke="#4F46E5" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="665.0" y1="976.0" x2="665.0" y2="989.0" stroke="#4F46E5" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="665.0" y1="976.0" x2="674.0" y2="989.0" stroke="#4F46E5" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="665.0" cy="968.0" r="5.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2.2"/>
+<text x="680.0" y="972.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#4F46E5" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="403,286 514,286" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="403,286 514,286" fill="none" stroke="#4338CA" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="412.0" y1="278.0" x2="412.0" y2="294.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="419.0" y1="278.0" x2="419.0" y2="294.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<text x="427.0" y="308.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4338CA" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="500.0" y1="286.0" x2="513.0" y2="295.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="500.0" y1="286.0" x2="513.0" y2="286.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="500.0" y1="286.0" x2="513.0" y2="277.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="492.0" cy="286.0" r="5.5" fill="#FFFFFF" stroke="#4338CA" stroke-width="2.2"/>
+<text x="490.0" y="308.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4338CA" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="514,428 240,428 240,532" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="514,428 240,428 240,532" fill="none" stroke="#4338CA" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="505.0" y1="436.0" x2="505.0" y2="420.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="498.0" y1="436.0" x2="498.0" y2="420.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<text x="490.0" y="450.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4338CA" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="240.0" y1="518.0" x2="231.0" y2="531.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="240.0" y1="518.0" x2="240.0" y2="531.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="240.0" y1="518.0" x2="249.0" y2="531.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="240.0" cy="510.0" r="5.5" fill="#FFFFFF" stroke="#4338CA" stroke-width="2.2"/>
+<text x="255.0" y="514.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#4338CA" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="856,262 1046,262" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="856,262 1046,262" fill="none" stroke="#4338CA" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7,5"/>
+<line x1="865.0" y1="254.0" x2="865.0" y2="270.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="872.0" y1="254.0" x2="872.0" y2="270.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<text x="880.0" y="284.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4338CA" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="1032.0" y1="262.0" x2="1045.0" y2="271.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1032.0" y1="262.0" x2="1045.0" y2="262.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1032.0" y1="262.0" x2="1045.0" y2="253.0" stroke="#4338CA" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="1024.0" cy="262.0" r="5.5" fill="#FFFFFF" stroke="#4338CA" stroke-width="2.2"/>
+<text x="1022.0" y="284.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4338CA" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="856,368 1046,368" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="856,368 1046,368" fill="none" stroke="#64748B" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7,5"/>
+<line x1="865.0" y1="360.0" x2="865.0" y2="376.0" stroke="#64748B" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="876.0" cy="368.0" r="5.5" fill="#FFFFFF" stroke="#64748B" stroke-width="2.2"/>
+<text x="880.0" y="390.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#64748B" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..1</text>
+<line x1="1032.0" y1="368.0" x2="1045.0" y2="377.0" stroke="#64748B" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1032.0" y1="368.0" x2="1045.0" y2="368.0" stroke="#64748B" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1032.0" y1="368.0" x2="1045.0" y2="359.0" stroke="#64748B" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="1024.0" cy="368.0" r="5.5" fill="#FFFFFF" stroke="#64748B" stroke-width="2.2"/>
+<text x="1022.0" y="390.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#64748B" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="1560,318 1402,318" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1560,318 1402,318" fill="none" stroke="#0369A1" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="1551.0" y1="326.0" x2="1551.0" y2="310.0" stroke="#0369A1" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1544.0" y1="326.0" x2="1544.0" y2="310.0" stroke="#0369A1" stroke-width="2.3" stroke-linecap="round"/>
+<text x="1536.0" y="340.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0369A1" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="1416.0" y1="318.0" x2="1403.0" y2="309.0" stroke="#0369A1" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1416.0" y1="318.0" x2="1403.0" y2="318.0" stroke="#0369A1" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1416.0" y1="318.0" x2="1403.0" y2="327.0" stroke="#0369A1" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="1424.0" cy="318.0" r="5.5" fill="#FFFFFF" stroke="#0369A1" stroke-width="2.2"/>
+<text x="1426.0" y="340.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0369A1" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="1335,434 1335,648 1510,648" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1335,434 1335,648 1510,648" fill="none" stroke="#0369A1" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="1343.0" y1="443.0" x2="1327.0" y2="443.0" stroke="#0369A1" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1343.0" y1="450.0" x2="1327.0" y2="450.0" stroke="#0369A1" stroke-width="2.3" stroke-linecap="round"/>
+<text x="1350.0" y="460.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#0369A1" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="1496.0" y1="648.0" x2="1509.0" y2="657.0" stroke="#0369A1" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1496.0" y1="648.0" x2="1509.0" y2="648.0" stroke="#0369A1" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1496.0" y1="648.0" x2="1509.0" y2="639.0" stroke="#0369A1" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="1488.0" cy="648.0" r="5.5" fill="#FFFFFF" stroke="#0369A1" stroke-width="2.2"/>
+<text x="1486.0" y="670.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0369A1" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="1915,308 2116,308" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1915,308 2116,308" fill="none" stroke="#B45309" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7,5"/>
+<line x1="1924.0" y1="300.0" x2="1924.0" y2="316.0" stroke="#B45309" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1931.0" y1="300.0" x2="1931.0" y2="316.0" stroke="#B45309" stroke-width="2.3" stroke-linecap="round"/>
+<text x="1939.0" y="330.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#B45309" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="2102.0" y1="308.0" x2="2115.0" y2="317.0" stroke="#B45309" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2102.0" y1="308.0" x2="2115.0" y2="308.0" stroke="#B45309" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2102.0" y1="308.0" x2="2115.0" y2="299.0" stroke="#B45309" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="2094.0" cy="308.0" r="5.5" fill="#FFFFFF" stroke="#B45309" stroke-width="2.2"/>
+<text x="2092.0" y="330.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#B45309" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="2432,414 2432,532" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="2432,414 2432,532" fill="none" stroke="#B45309" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="2440.0" y1="423.0" x2="2424.0" y2="423.0" stroke="#B45309" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2440.0" y1="430.0" x2="2424.0" y2="430.0" stroke="#B45309" stroke-width="2.3" stroke-linecap="round"/>
+<text x="2447.0" y="440.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#B45309" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="2432.0" y1="517.0" x2="2423.0" y2="531.0" stroke="#B45309" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2432.0" y1="517.0" x2="2432.0" y2="531.0" stroke="#B45309" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2432.0" y1="517.0" x2="2441.0" y2="531.0" stroke="#B45309" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2424.0" y1="513.0" x2="2440.0" y2="513.0" stroke="#B45309" stroke-width="2.3" stroke-linecap="round"/>
+<text x="2447.0" y="514.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#B45309" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1..*</text>
+<polyline points="2432,990 2432,744" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="2432,990 2432,744" fill="none" stroke="#047857" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7,5"/>
+<line x1="2424.0" y1="981.0" x2="2440.0" y2="981.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2424.0" y1="974.0" x2="2440.0" y2="974.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<text x="2447.0" y="972.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#047857" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="2432.0" y1="758.0" x2="2441.0" y2="745.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2432.0" y1="758.0" x2="2432.0" y2="745.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2432.0" y1="758.0" x2="2423.0" y2="745.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="2432.0" cy="766.0" r="5.5" fill="#FFFFFF" stroke="#047857" stroke-width="2.2"/>
+<text x="2447.0" y="770.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#047857" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="2432,1412 2432,1222" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="2432,1412 2432,1222" fill="none" stroke="#047857" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="2424.0" y1="1403.0" x2="2440.0" y2="1403.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2424.0" y1="1396.0" x2="2440.0" y2="1396.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<text x="2447.0" y="1394.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#047857" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="2432.0" y1="1236.0" x2="2441.0" y2="1223.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2432.0" y1="1236.0" x2="2432.0" y2="1223.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2432.0" y1="1236.0" x2="2423.0" y2="1223.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="2432.0" cy="1244.0" r="5.5" fill="#FFFFFF" stroke="#047857" stroke-width="2.2"/>
+<text x="2447.0" y="1248.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#047857" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="2116,1140 2005,1140 2005,1455 1798,1455" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="2116,1140 2005,1140 2005,1455 1798,1455" fill="none" stroke="#047857" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7,5"/>
+<line x1="2107.0" y1="1148.0" x2="2107.0" y2="1132.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="2100.0" y1="1148.0" x2="2100.0" y2="1132.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<text x="2092.0" y="1162.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#047857" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="1812.0" y1="1455.0" x2="1799.0" y2="1446.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1812.0" y1="1455.0" x2="1799.0" y2="1455.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1812.0" y1="1455.0" x2="1799.0" y2="1464.0" stroke="#047857" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="1820.0" cy="1455.0" r="5.5" fill="#FFFFFF" stroke="#047857" stroke-width="2.2"/>
+<text x="1822.0" y="1477.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#047857" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="1224,434 1224,990" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1224,434 1224,990" fill="none" stroke="#6D28D9" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="1232.0" y1="443.0" x2="1216.0" y2="443.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1232.0" y1="450.0" x2="1216.0" y2="450.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<text x="1239.0" y="460.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#6D28D9" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="1216.0" y1="981.0" x2="1232.0" y2="981.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="1224.0" cy="970.0" r="5.5" fill="#FFFFFF" stroke="#6D28D9" stroke-width="2.2"/>
+<text x="1239.0" y="972.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#6D28D9" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..1</text>
+<polyline points="1433,1194 1433,1300" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1433,1194 1433,1300" fill="none" stroke="#6D28D9" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="1441.0" y1="1203.0" x2="1425.0" y2="1203.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1441.0" y1="1210.0" x2="1425.0" y2="1210.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<text x="1448.0" y="1220.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#6D28D9" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="1433.0" y1="1285.0" x2="1424.0" y2="1299.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1433.0" y1="1285.0" x2="1433.0" y2="1299.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1433.0" y1="1285.0" x2="1442.0" y2="1299.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1425.0" y1="1281.0" x2="1441.0" y2="1281.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<text x="1448.0" y="1282.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#6D28D9" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1..*</text>
+<polyline points="1433,1616 1433,1732" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1433,1616 1433,1732" fill="none" stroke="#6D28D9" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="1441.0" y1="1625.0" x2="1425.0" y2="1625.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1441.0" y1="1632.0" x2="1425.0" y2="1632.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<text x="1448.0" y="1642.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#6D28D9" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="1433.0" y1="1718.0" x2="1424.0" y2="1731.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1433.0" y1="1718.0" x2="1433.0" y2="1731.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1433.0" y1="1718.0" x2="1442.0" y2="1731.0" stroke="#6D28D9" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="1433.0" cy="1710.0" r="5.5" fill="#FFFFFF" stroke="#6D28D9" stroke-width="2.2"/>
+<text x="1448.0" y="1714.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#6D28D9" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="1068,1088 852,1088" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1068,1088 852,1088" fill="none" stroke="#BE123C" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="1059.0" y1="1096.0" x2="1059.0" y2="1080.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1052.0" y1="1096.0" x2="1052.0" y2="1080.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<text x="1044.0" y="1110.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#BE123C" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="866.0" y1="1088.0" x2="853.0" y2="1079.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="866.0" y1="1088.0" x2="853.0" y2="1088.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="866.0" y1="1088.0" x2="853.0" y2="1097.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="874.0" cy="1088.0" r="5.5" fill="#FFFFFF" stroke="#BE123C" stroke-width="2.2"/>
+<text x="876.0" y="1110.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#BE123C" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="1068,1445 852,1445" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1068,1445 852,1445" fill="none" stroke="#BE123C" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="1059.0" y1="1453.0" x2="1059.0" y2="1437.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="1052.0" y1="1453.0" x2="1052.0" y2="1437.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<text x="1044.0" y="1467.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#BE123C" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="866.0" y1="1445.0" x2="853.0" y2="1436.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="866.0" y1="1445.0" x2="853.0" y2="1445.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="866.0" y1="1445.0" x2="853.0" y2="1454.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="874.0" cy="1445.0" r="5.5" fill="#FFFFFF" stroke="#BE123C" stroke-width="2.2"/>
+<text x="876.0" y="1467.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#BE123C" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..*</text>
+<polyline points="654,1194 654,1330" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="654,1194 654,1330" fill="none" stroke="#BE123C" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="662.0" y1="1203.0" x2="646.0" y2="1203.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="662.0" y1="1210.0" x2="646.0" y2="1210.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<text x="669.0" y="1220.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#BE123C" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="654.0" y1="1315.0" x2="645.0" y2="1329.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="654.0" y1="1315.0" x2="654.0" y2="1329.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="654.0" y1="1315.0" x2="663.0" y2="1329.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="646.0" y1="1311.0" x2="662.0" y2="1311.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<text x="669.0" y="1312.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#BE123C" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1..*</text>
+<polyline points="456,1092 336,1092 336,1726" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="456,1092 336,1092 336,1726" fill="none" stroke="#BE123C" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="447.0" y1="1100.0" x2="447.0" y2="1084.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<line x1="440.0" y1="1100.0" x2="440.0" y2="1084.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<text x="432.0" y="1114.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#BE123C" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">1</text>
+<line x1="328.0" y1="1717.0" x2="344.0" y2="1717.0" stroke="#BE123C" stroke-width="2.3" stroke-linecap="round"/>
+<circle cx="336.0" cy="1706.0" r="5.5" fill="#FFFFFF" stroke="#BE123C" stroke-width="2.2"/>
+<text x="351.0" y="1708.0" text-anchor="start" font-size="11.5" font-weight="700" fill="#BE123C" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke">0..1</text>
+<rect x="877.5" y="1723.5" width="135.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="945.0" y="1739.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#64748B">NV ghi nhật ký (XOR)</text>
+<rect x="1807.5" y="1653.5" width="135.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="1875.0" y="1669.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0284C7">Khách sửa/hủy (XOR)</text>
+<rect x="101.5" y="1233.5" width="137.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="170.0" y="1249.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4F46E5">Phục vụ xác nhận thu</text>
+<rect x="599.0" y="824.5" width="132.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="665.0" y="840.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4F46E5">Phục vụ lập hóa đơn</text>
+<rect x="416.0" y="250.5" width="84.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="458.0" y="266.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4338CA">gán vai trò</text>
+<rect x="312.5" y="392.5" width="91.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="358.0" y="408.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4338CA">duy trì phiên</text>
+<rect x="891.5" y="226.5" width="119.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="951.0" y="242.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4338CA">Phục vụ duyệt mở</text>
+<rect x="877.5" y="332.5" width="147.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="951.0" y="348.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#64748B">Phục vụ xác nhận đóng</text>
+<rect x="1426.0" y="282.5" width="110.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#0369A1" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="1481.0" y="298.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0369A1">mở lượt (≤1 mở)</text>
+<rect x="1360.5" y="612.5" width="103.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#0369A1" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="1412.0" y="628.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0369A1">cấp quyền lượt</text>
+<rect x="1945.0" y="272.5" width="140.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#B45309" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="2015.0" y="288.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#B45309">gửi yêu cầu chờ duyệt</text>
+<rect x="2369.0" y="461.5" width="126.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#B45309" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="2432.0" y="477.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#B45309">gồm món tạm (≥ 1)</text>
+<rect x="2377.5" y="836.5" width="109.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#047857" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="2432.0" y="852.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#047857">tham chiếu món</text>
+<rect x="2382.0" y="1305.5" width="100.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#047857" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="2432.0" y="1321.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#047857">phân loại món</text>
+<rect x="1944.5" y="1283.5" width="121.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#047857" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="2005.0" y="1299.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#047857">đặt món (chốt giá)</text>
+<rect x="1139.0" y="824.5" width="170.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="1224.0" y="840.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#6D28D9">tạo đơn (1..1; 0..1 lượt rỗng)</text>
+<rect x="1379.5" y="1235.5" width="107.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="1433.0" y="1251.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#6D28D9">chứa dòng món</text>
+<rect x="1368.5" y="1662.5" width="129.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="1433.0" y="1678.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#6D28D9">ghi dấu vết thay đổi</text>
+<rect x="913.0" y="1052.5" width="94.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#BE123C" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="960.0" y="1068.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#BE123C">xuất hóa đơn</text>
+<rect x="899.0" y="1409.5" width="122.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#BE123C" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="960.0" y="1425.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#BE123C">tách theo số lượng</text>
+<rect x="594.0" y="1250.5" width="120.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#BE123C" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="654.0" y="1266.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#BE123C">gồm mục phân bổ</text>
+<rect x="268.0" y="1408.5" width="136.0" height="23" rx="11.5" fill="#FFFFFF" stroke="#BE123C" stroke-width="1.3" fill-opacity="0.97"/>
+<text x="336.0" y="1424.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#BE123C">xác nhận thu (≤1 GD)</text>
+<rect x="36" y="2044" width="2748" height="122" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.8"/>
+<text x="60" y="2072" font-size="13.5" font-weight="800" fill="#0F172A">CHÚ GIẢI KÝ HIỆU MÔ HÌNH QUAN NIỆM (EER — CROW'S FOOT)</text>
+<rect x="60" y="2090" width="32" height="20" rx="4" fill="#FFFFFF" stroke="#0369A1" stroke-width="2"/>
+<text x="102" y="2104" font-size="12.5" fill="#334155">Thực thể chính thức (bền vững)</text>
+<rect x="335" y="2090" width="32" height="20" rx="4" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2"/>
+<rect x="338" y="2093" width="26" height="14" rx="2" fill="none" stroke="#7C3AED" stroke-width="1"/>
+<text x="377" y="2104" font-size="12.5" fill="#334155">Thực thể yếu / liên kết N–M (phụ thuộc tồn tại)</text>
+<rect x="705" y="2090" width="32" height="20" rx="4" fill="#FFFBEB" stroke="#D97706" stroke-width="2" stroke-dasharray="5,3"/>
+<text x="747" y="2104" font-size="12.5" fill="#334155">Thực thể tạm chờ duyệt (Redis TTL, chưa là đơn chính thức)</text>
+<rect x="1155" y="2091" width="26" height="17" rx="4" fill="#FEF3C7"/>
+<text x="1168" y="2103" text-anchor="middle" font-size="10" font-weight="800" fill="#92400E">ĐD</text>
+<text x="1190" y="2104" font-size="12.5" fill="#334155">Định danh nghiệp vụ</text>
+<rect x="1355" y="2091" width="26" height="17" rx="4" fill="#DBEAFE"/>
+<text x="1368" y="2103" text-anchor="middle" font-size="10" font-weight="800" fill="#1E40AF">DN</text>
+<text x="1390" y="2104" font-size="12.5" fill="#334155">Thuộc tính duy nhất</text>
+<rect x="1555" y="2091" width="26" height="17" rx="4" fill="#F3E8FF"/>
+<text x="1568" y="2103" text-anchor="middle" font-size="10" font-weight="800" fill="#6B21A8">TT</text>
+<text x="1590" y="2104" font-size="12.5" fill="#334155">Thuộc tính trạng thái / tiến độ</text>
+<text x="1835" y="2104" font-size="12" font-style="italic" fill="#64748B">Lưu ý: Tên bảng vật lý, khóa ngoại (FK) và kiểu dữ liệu PostgreSQL/Redis đặc tả tại Mục 4.</text>
+<line x1="60" y1="2138" x2="112" y2="2138" stroke="#334155" stroke-width="2.4"/>
+<text x="122" y="2142" font-size="12.5" fill="#334155">Quan hệ chính / định danh</text>
+<line x1="330" y1="2138" x2="382" y2="2138" stroke="#64748B" stroke-width="2.2" stroke-dasharray="6,4"/>
+<text x="392" y="2142" font-size="12.5" fill="#334155">Quan hệ tham chiếu / tác nhân</text>
+<line x1="650" y1="2138" x2="694" y2="2138" stroke="#0F172A" stroke-width="2.2"/>
+<line x1="687" y1="2145" x2="687" y2="2131" stroke="#0F172A" stroke-width="2"/>
+<line x1="681" y1="2145" x2="681" y2="2131" stroke="#0F172A" stroke-width="2"/>
+<text x="704" y="2142" font-size="12.5" fill="#334155"><tspan font-weight="700">1</tspan>: Đúng một (bắt buộc)</text>
+<line x1="898" y1="2138" x2="942" y2="2138" stroke="#0F172A" stroke-width="2.2"/>
+<line x1="935" y1="2145" x2="935" y2="2131" stroke="#0F172A" stroke-width="2"/>
+<circle cx="925" cy="2138" r="5" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+<text x="952" y="2142" font-size="12.5" fill="#334155"><tspan font-weight="700">0..1</tspan>: Không hoặc một (tùy chọn)</text>
+<line x1="1172" y1="2138" x2="1216" y2="2138" stroke="#0F172A" stroke-width="2.2"/>
+<line x1="1203" y1="2138" x2="1215" y2="2146" stroke="#0F172A" stroke-width="2"/>
+<line x1="1203" y1="2138" x2="1215" y2="2138" stroke="#0F172A" stroke-width="2"/>
+<line x1="1203" y1="2138" x2="1215" y2="2130" stroke="#0F172A" stroke-width="2"/>
+<line x1="1199" y1="2145" x2="1199" y2="2131" stroke="#0F172A" stroke-width="2"/>
+<text x="1226" y="2142" font-size="12.5" fill="#334155"><tspan font-weight="700">1..*</tspan>: Một hoặc nhiều (bắt buộc)</text>
+<line x1="1452" y1="2138" x2="1496" y2="2138" stroke="#0F172A" stroke-width="2.2"/>
+<line x1="1483" y1="2138" x2="1495" y2="2146" stroke="#0F172A" stroke-width="2"/>
+<line x1="1483" y1="2138" x2="1495" y2="2138" stroke="#0F172A" stroke-width="2"/>
+<line x1="1483" y1="2138" x2="1495" y2="2130" stroke="#0F172A" stroke-width="2"/>
+<circle cx="1475" cy="2138" r="5" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+<text x="1506" y="2142" font-size="12.5" fill="#334155"><tspan font-weight="700">0..*</tspan>: Không hoặc nhiều (tùy chọn)</text>
+<text x="1768" y="2142" font-size="12.5" fill="#334155"><tspan font-weight="700" fill="#6D28D9">XOR:</tspan> Mỗi bản ghi Nhật ký có đúng 1 nguồn tác nhân (Nhân viên hoặc Khách thuộc lượt).</text>
+</svg>
