@@ -264,7 +264,7 @@ erDiagram
 | 17 | `Đơn hàng` | xuất hóa đơn | `Hóa đơn` | `1 : 0..*` | Một đơn hàng có 0 hóa đơn (chưa thanh toán hoặc toàn bộ món đã hủy — TC-12), 1 hóa đơn (trả trọn bàn) hoặc nhiều hóa đơn (tách trả riêng); tại mỗi thời điểm có **tối đa 1** hóa đơn ở trạng thái `CHO_THU`. Mỗi hóa đơn thuộc đúng 1 đơn hàng. |
 | 18 | `Tài khoản nội bộ` | Phục vụ lập hóa đơn | `Hóa đơn` | `1 : 0..*` | Mỗi hóa đơn do đúng 1 nhân viên vai trò *Phục vụ* kiểm tra và khởi tạo chốt thanh toán (CN-09). |
 | 19 | `Hóa đơn` | gồm mục phân bổ | `Mục phân bổ hóa đơn` | `1 : 1..*` | Mỗi hóa đơn chốt thanh toán bắt buộc có ít nhất 1 mục món hợp lệ có tổng tiền dương (QD-10). |
-| 20 | `Dòng món` | tách trả theo số lượng | `Mục phân bổ hóa đơn` | `1 : 0..*` | Một dòng món có thể được phân bổ vào 0, 1 hoặc nhiều hóa đơn riêng (khi `số lượng >= 2`). **Ràng buộc bảo toàn đơn vị món (QD-09, TC-18):** tổng `số lượng phân bổ` của một dòng món trên tất cả hóa đơn ở trạng thái `CHO_THU` hoặc `DA_THU` luôn $\le$ `số lượng` hiệu lực của dòng món đó. |
+| 20 | `Dòng món` | tách trả theo số lượng | `Mục phân bổ hóa đơn` | `1 : 0..*` | Một dòng món có thể được phân bổ vào 0, 1 hoặc nhiều hóa đơn riêng (khi `số lượng >= 2`). **Ràng buộc bảo toàn đơn vị món (QD-09, TC-18):** tổng `số lượng phân bổ` của một dòng món trên tất cả hóa đơn ở trạng thái `CHO_THU` hoặc `DA_THU` luôn ≤ `số lượng` hiệu lực của dòng món đó. |
 | 21 | `Hóa đơn` | xác nhận thu tiền | `Giao dịch thanh toán` | `1 : 0..1` | Hóa đơn ở trạng thái `CHO_THU` hoặc `DA_HUY` chưa có giao dịch (`0`); hóa đơn đã thu (`DA_THU`) gắn với **đúng 1** giao dịch thanh toán (`1`), ngăn ghi nhận thu trùng hai lần (QD-12, TC-10). |
 | 22 | `Tài khoản nội bộ` | Phục vụ xác nhận thu | `Giao dịch thanh toán` | `1 : 0..*` | Mỗi giao dịch thanh toán bắt buộc ghi nhận đúng 1 nhân viên *Phục vụ* đã kiểm tra tiền mặt/chuyển khoản và bấm xác nhận thu (QD-10). |
 
@@ -356,7 +356,11 @@ flowchart LR
 
 Các bất biến toàn vẹn được đảm bảo nhờ cấu trúc này:
 1. **Không thu trùng đơn vị món:** Với mỗi `Dòng món` chưa hủy, tại mọi thời điểm:
-   $$\sum_{\text{HĐ} \in \{\text{CHO\_THU},\, \text{DA\_THU}\}} \text{so\_luong\_phan\_bo}(\text{HĐ}, \text{Dòng món}) \le \text{so\_luong}(\text{Dòng món})$$
+
+   $$
+   \sum_{\text{HĐ} \in \lbrace \text{chờ thu}, \text{đã thu} \rbrace} \text{số lượng phân bổ}(\text{HĐ}, \text{Dòng món}) \le \text{số lượng}(\text{Dòng món})
+   $$
+
    Số lượng còn có thể tách thanh toán của dòng món bằng `số lượng` trừ tổng đã phân bổ trong các hóa đơn `CHO_THU` và `DA_THU`. Phần đã nằm trong hóa đơn `DA_THU` vẫn được lưu giữ đầy đủ trong lịch sử đơn hàng và không cho sửa hoặc thu lại (QD-09, TC-18).
 2. **Điều kiện chốt hóa đơn & khóa thao tác tạm thời:** Chỉ cho lập `Hóa đơn` (`CHO_THU`) với các đơn vị thuộc `Dòng món` đã đạt tiến độ `SERVED`, không bị hủy (`DA_HUY`), và toàn bộ `Đơn hàng` không còn dòng nào ở trạng thái `CHO_XU_LY`. Tại mỗi thời điểm, một `Đơn hàng` có **tối đa 01 `Hóa đơn` đang `CHO_THU`**; trong lúc tồn tại hóa đơn `CHO_THU`, `Đơn hàng` chuyển sang `CHO_THANH_TOAN` để chặn gọi thêm/sửa/hủy. Nếu khách đổi ý trước khi thu tiền, Phục vụ hủy `Hóa đơn` (`DA_HUY` — giải phóng lại số lượng phân bổ) và `Đơn hàng` quay về `DANG_MO` (QD-10, TC-09).
 3. **Phân biệt thu một phần, thu phần cuối và lượt không thu tiền:**
