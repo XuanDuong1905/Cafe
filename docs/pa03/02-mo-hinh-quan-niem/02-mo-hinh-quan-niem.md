@@ -35,10 +35,7 @@ Sơ đồ dưới đây sử dụng ký hiệu **EER (Enhanced Entity-Relationsh
 
 ![Sơ đồ mô hình quan niệm EER — Hệ thống quản lý quán cà phê](so-do/eer.png)
 
-> **Ghi chú nguồn sơ đồ:**
-> - Ảnh hiển thị trực tiếp: [so-do/eer.png](so-do/eer.png) (bản vector sắc nét: [so-do/eer.svg](so-do/eer.svg)).
-> - Tệp nguồn chỉnh sửa bằng Draw.io / diagrams.net: [so-do/eer.drawio](so-do/eer.drawio).
-> - Script SQL tham khảo để dựng nhanh sơ đồ EER bằng tính năng *Reverse Engineer* trong MySQL Workbench: [so-do/eer-mysql-workbench.sql](so-do/eer-mysql-workbench.sql) *(chỉ mang tính minh họa EER, không thay thế đặc tả vật lý tại Mục 4)*.
+
 
 ### Phiên bản Mermaid nhúng trực tiếp
 
