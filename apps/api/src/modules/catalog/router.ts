@@ -6,13 +6,22 @@ export function createCatalogRouter(prisma: PrismaClient): Router {
   const router = Router();
 
   router.get('/menu', async (_request, response) => {
-    const items = await prisma.menuItem.findMany({
-      where: { available: true },
+    const dishes = await prisma.dish.findMany({
+      where: {
+        status: 'AVAILABLE',
+        category: { isActive: true },
+      },
       orderBy: { name: 'asc' },
-      select: { id: true, name: true, priceVnd: true },
+      select: { dishId: true, name: true, price: true },
     });
 
-    response.json({ items } satisfies MenuResponse);
+    response.json({
+      items: dishes.map((dish) => ({
+        id: dish.dishId.toString(),
+        name: dish.name,
+        priceVnd: dish.price,
+      })),
+    } satisfies MenuResponse);
   });
 
   return router;

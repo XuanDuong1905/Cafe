@@ -1,0 +1,391 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1550" height="1256" viewBox="0 0 1550 1256">
+<defs>
+  <marker id="one" viewBox="0 0 12 14" refX="0" refY="7" markerWidth="10" markerHeight="12" orient="auto">
+    <path d="M 4 2 L 4 12 M 7 2 L 7 12" fill="none" stroke="#374151" stroke-width="1.5"/></marker>
+  <marker id="zero-one" viewBox="0 0 16 14" refX="15" refY="7" markerWidth="13" markerHeight="12" orient="auto">
+    <circle cx="4" cy="7" r="3" fill="#fff" stroke="#374151" stroke-width="1.3"/>
+    <path d="M 11 2 L 11 12" fill="none" stroke="#374151" stroke-width="1.5"/></marker>
+  <marker id="many" viewBox="0 0 14 14" refX="13" refY="7" markerWidth="11" markerHeight="12" orient="auto">
+    <path d="M 1 7 L 13 2 M 1 7 L 13 7 M 1 7 L 13 12 M 4 2 L 4 12" fill="none" stroke="#374151" stroke-width="1.4"/></marker>
+  <marker id="zero-many" viewBox="0 0 18 14" refX="17" refY="7" markerWidth="14" markerHeight="12" orient="auto">
+    <circle cx="4" cy="7" r="3" fill="#fff" stroke="#374151" stroke-width="1.3"/>
+    <path d="M 7 7 L 17 2 M 7 7 L 17 7 M 7 7 L 17 12" fill="none" stroke="#374151" stroke-width="1.4"/></marker>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+    <path d="M 0 1 L 9 5 L 0 9 z" fill="#374151"/></marker>
+</defs>
+<style>
+  text { font-family: 'Segoe UI', Arial, sans-serif; fill: #1f2937; }
+  .title { font-size: 20px; font-weight: 700; }
+  .sub { font-size: 12.5px; fill: #6b7280; }
+  .mono { font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 12px; }
+  .head { font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 12.5px; font-weight: 700; }
+  .short { font-size: 11px; fill: #6b7280; }
+  .tag { font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 10px; font-weight: 700; fill: #1d4ed8; }
+  .typ { font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 11.5px; fill: #6b7280; }
+  .card { font-size: 11px; font-weight: 600; }
+  .note { font-size: 12px; }
+  .zone { font-size: 13px; font-weight: 700; }
+  .small { font-size: 11.5px; }
+</style>
+<rect width="1550" height="1256" fill="#ffffff"/>
+<text x="775.0" y="34" text-anchor="middle" class="title">Sơ đồ dữ liệu PostgreSQL — Hệ thống quản lý quán cà phê</text>
+<text x="775.0" y="55" text-anchor="middle" class="sub">14 bảng. PK, FK, UK, NULL theo đúng từ điển dữ liệu tại Mục 4.2.1</text>
+<rect x="40" y="1032" width="290" height="94" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 40 1062 L 40 1036 Q 40 1032 44 1032 L 326 1032 Q 330 1032 330 1036 L 330 1062 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="50" y="1052" text-anchor="start" class="head">roles</text>
+<text x="320" y="1052" text-anchor="end" class="short">Vai trò</text>
+<text x="48" y="1076" text-anchor="start" class="tag">PK</text>
+<text x="92" y="1076" text-anchor="start" class="mono">role_id</text>
+<text x="322" y="1076" text-anchor="end" class="typ">SMALLINT</text>
+<text x="48" y="1094" text-anchor="start" class="tag">UK</text>
+<text x="92" y="1094" text-anchor="start" class="mono">role_code</text>
+<text x="322" y="1094" text-anchor="end" class="typ">VARCHAR(20)</text>
+<text x="92" y="1112" text-anchor="start" class="mono">role_name</text>
+<text x="322" y="1112" text-anchor="end" class="typ">VARCHAR(100)</text>
+<rect x="40" y="770" width="290" height="202" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 40 800 L 40 774 Q 40 770 44 770 L 326 770 Q 330 770 330 774 L 330 800 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="50" y="790" text-anchor="start" class="head">users</text>
+<text x="320" y="790" text-anchor="end" class="short">Tài khoản</text>
+<text x="48" y="814" text-anchor="start" class="tag">PK</text>
+<text x="92" y="814" text-anchor="start" class="mono">user_id</text>
+<text x="322" y="814" text-anchor="end" class="typ">BIGINT</text>
+<text x="92" y="832" text-anchor="start" class="mono">username</text>
+<text x="322" y="832" text-anchor="end" class="typ">VARCHAR(50)</text>
+<text x="92" y="850" text-anchor="start" class="mono">password_hash</text>
+<text x="322" y="850" text-anchor="end" class="typ">VARCHAR(255)</text>
+<text x="92" y="868" text-anchor="start" class="mono">full_name</text>
+<text x="322" y="868" text-anchor="end" class="typ">VARCHAR(100)</text>
+<text x="48" y="886" text-anchor="start" class="tag">FK</text>
+<text x="92" y="886" text-anchor="start" class="mono">role_id</text>
+<text x="322" y="886" text-anchor="end" class="typ">SMALLINT</text>
+<text x="92" y="904" text-anchor="start" class="mono">is_active</text>
+<text x="322" y="904" text-anchor="end" class="typ">BOOLEAN</text>
+<text x="92" y="922" text-anchor="start" class="mono">token_version</text>
+<text x="322" y="922" text-anchor="end" class="typ">INTEGER</text>
+<text x="92" y="940" text-anchor="start" class="mono">created_at</text>
+<text x="322" y="940" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<text x="92" y="958" text-anchor="start" class="mono">updated_at</text>
+<text x="322" y="958" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<rect x="40" y="100" width="290" height="166" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 40 130 L 40 104 Q 40 100 44 100 L 326 100 Q 330 100 330 104 L 330 130 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="50" y="120" text-anchor="start" class="head">tables</text>
+<text x="320" y="120" text-anchor="end" class="short">Bàn</text>
+<text x="48" y="144" text-anchor="start" class="tag">PK</text>
+<text x="92" y="144" text-anchor="start" class="mono">table_id</text>
+<text x="322" y="144" text-anchor="end" class="typ">BIGINT</text>
+<text x="92" y="162" text-anchor="start" class="mono">area</text>
+<text x="322" y="162" text-anchor="end" class="typ">VARCHAR(80)</text>
+<text x="92" y="180" text-anchor="start" class="mono">table_name</text>
+<text x="322" y="180" text-anchor="end" class="typ">VARCHAR(50)</text>
+<text x="48" y="198" text-anchor="start" class="tag">UK</text>
+<text x="92" y="198" text-anchor="start" class="mono">qr_token</text>
+<text x="322" y="198" text-anchor="end" class="typ">VARCHAR(64)</text>
+<text x="92" y="216" text-anchor="start" class="mono">is_active</text>
+<text x="322" y="216" text-anchor="end" class="typ">BOOLEAN</text>
+<text x="92" y="234" text-anchor="start" class="mono">created_at</text>
+<text x="322" y="234" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<text x="92" y="252" text-anchor="start" class="mono">updated_at</text>
+<text x="322" y="252" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<rect x="40" y="326" width="290" height="184" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 40 356 L 40 330 Q 40 326 44 326 L 326 326 Q 330 326 330 330 L 330 356 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="50" y="346" text-anchor="start" class="head">table_sessions</text>
+<text x="320" y="346" text-anchor="end" class="short">Lượt phục vụ</text>
+<text x="48" y="370" text-anchor="start" class="tag">PK</text>
+<text x="92" y="370" text-anchor="start" class="mono">session_id</text>
+<text x="322" y="370" text-anchor="end" class="typ">BIGINT</text>
+<text x="48" y="388" text-anchor="start" class="tag">FK</text>
+<text x="92" y="388" text-anchor="start" class="mono">table_id</text>
+<text x="322" y="388" text-anchor="end" class="typ">BIGINT</text>
+<text x="92" y="406" text-anchor="start" class="mono">status</text>
+<text x="322" y="406" text-anchor="end" class="typ">VARCHAR(10)</text>
+<text x="48" y="424" text-anchor="start" class="tag">FK</text>
+<text x="92" y="424" text-anchor="start" class="mono">opened_by</text>
+<text x="322" y="424" text-anchor="end" class="typ">BIGINT</text>
+<text x="92" y="442" text-anchor="start" class="mono">opened_at</text>
+<text x="322" y="442" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<text x="48" y="460" text-anchor="start" class="tag">FK</text>
+<text x="92" y="460" text-anchor="start" class="mono">closed_by</text>
+<text x="322" y="460" text-anchor="end" class="typ">BIGINT NULL</text>
+<text x="92" y="478" text-anchor="start" class="mono">closed_at</text>
+<text x="322" y="478" text-anchor="end" class="typ">TIMESTAMPTZ NULL</text>
+<text x="92" y="496" text-anchor="start" class="mono">close_reason</text>
+<text x="322" y="496" text-anchor="end" class="typ">VARCHAR(10) NULL</text>
+<rect x="40" y="570" width="290" height="130" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 40 600 L 40 574 Q 40 570 44 570 L 326 570 Q 330 570 330 574 L 330 600 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="50" y="590" text-anchor="start" class="head">session_tokens</text>
+<text x="320" y="590" text-anchor="end" class="short">Token khách</text>
+<text x="48" y="614" text-anchor="start" class="tag">PK</text>
+<text x="92" y="614" text-anchor="start" class="mono">token_id</text>
+<text x="322" y="614" text-anchor="end" class="typ">BIGINT</text>
+<text x="48" y="632" text-anchor="start" class="tag">FK</text>
+<text x="92" y="632" text-anchor="start" class="mono">session_id</text>
+<text x="322" y="632" text-anchor="end" class="typ">BIGINT</text>
+<text x="48" y="650" text-anchor="start" class="tag">UK</text>
+<text x="92" y="650" text-anchor="start" class="mono">token_hash</text>
+<text x="322" y="650" text-anchor="end" class="typ">VARCHAR(64)</text>
+<text x="92" y="668" text-anchor="start" class="mono">issued_at</text>
+<text x="322" y="668" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<text x="92" y="686" text-anchor="start" class="mono">revoked_at</text>
+<text x="322" y="686" text-anchor="end" class="typ">TIMESTAMPTZ NULL</text>
+<rect x="1220" y="100" width="290" height="112" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 1220 130 L 1220 104 Q 1220 100 1224 100 L 1506 100 Q 1510 100 1510 104 L 1510 130 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="1230" y="120" text-anchor="start" class="head">categories</text>
+<text x="1500" y="120" text-anchor="end" class="short">Nhóm món</text>
+<text x="1228" y="144" text-anchor="start" class="tag">PK</text>
+<text x="1272" y="144" text-anchor="start" class="mono">category_id</text>
+<text x="1502" y="144" text-anchor="end" class="typ">BIGINT</text>
+<text x="1228" y="162" text-anchor="start" class="tag">UK</text>
+<text x="1272" y="162" text-anchor="start" class="mono">name</text>
+<text x="1502" y="162" text-anchor="end" class="typ">VARCHAR(100)</text>
+<text x="1272" y="180" text-anchor="start" class="mono">display_order</text>
+<text x="1502" y="180" text-anchor="end" class="typ">INTEGER</text>
+<text x="1272" y="198" text-anchor="start" class="mono">is_active</text>
+<text x="1502" y="198" text-anchor="end" class="typ">BOOLEAN</text>
+<rect x="1220" y="272" width="290" height="184" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 1220 302 L 1220 276 Q 1220 272 1224 272 L 1506 272 Q 1510 272 1510 276 L 1510 302 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="1230" y="292" text-anchor="start" class="head">dishes</text>
+<text x="1500" y="292" text-anchor="end" class="short">Món</text>
+<text x="1228" y="316" text-anchor="start" class="tag">PK</text>
+<text x="1272" y="316" text-anchor="start" class="mono">dish_id</text>
+<text x="1502" y="316" text-anchor="end" class="typ">BIGINT</text>
+<text x="1228" y="334" text-anchor="start" class="tag">FK</text>
+<text x="1272" y="334" text-anchor="start" class="mono">category_id</text>
+<text x="1502" y="334" text-anchor="end" class="typ">BIGINT</text>
+<text x="1272" y="352" text-anchor="start" class="mono">name</text>
+<text x="1502" y="352" text-anchor="end" class="typ">VARCHAR(150)</text>
+<text x="1272" y="370" text-anchor="start" class="mono">description</text>
+<text x="1502" y="370" text-anchor="end" class="typ">TEXT NULL</text>
+<text x="1272" y="388" text-anchor="start" class="mono">price</text>
+<text x="1502" y="388" text-anchor="end" class="typ">INTEGER</text>
+<text x="1272" y="406" text-anchor="start" class="mono">status</text>
+<text x="1502" y="406" text-anchor="end" class="typ">VARCHAR(15)</text>
+<text x="1272" y="424" text-anchor="start" class="mono">created_at</text>
+<text x="1502" y="424" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<text x="1272" y="442" text-anchor="start" class="mono">updated_at</text>
+<text x="1502" y="442" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<rect x="420" y="326" width="290" height="184" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 420 356 L 420 330 Q 420 326 424 326 L 706 326 Q 710 326 710 330 L 710 356 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="430" y="346" text-anchor="start" class="head">orders</text>
+<text x="700" y="346" text-anchor="end" class="short">Đơn hàng</text>
+<text x="428" y="370" text-anchor="start" class="tag">PK</text>
+<text x="472" y="370" text-anchor="start" class="mono">order_id</text>
+<text x="702" y="370" text-anchor="end" class="typ">BIGINT</text>
+<text x="428" y="388" text-anchor="start" class="tag">FK,UK</text>
+<text x="472" y="388" text-anchor="start" class="mono">session_id</text>
+<text x="702" y="388" text-anchor="end" class="typ">BIGINT</text>
+<text x="428" y="406" text-anchor="start" class="tag">UK</text>
+<text x="472" y="406" text-anchor="start" class="mono">order_code</text>
+<text x="702" y="406" text-anchor="end" class="typ">VARCHAR(30)</text>
+<text x="472" y="424" text-anchor="start" class="mono">status</text>
+<text x="702" y="424" text-anchor="end" class="typ">VARCHAR(20)</text>
+<text x="472" y="442" text-anchor="start" class="mono">version</text>
+<text x="702" y="442" text-anchor="end" class="typ">INTEGER</text>
+<text x="472" y="460" text-anchor="start" class="mono">created_at</text>
+<text x="702" y="460" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<text x="472" y="478" text-anchor="start" class="mono">updated_at</text>
+<text x="702" y="478" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<text x="472" y="496" text-anchor="start" class="mono">closed_at</text>
+<text x="702" y="496" text-anchor="end" class="typ">TIMESTAMPTZ NULL</text>
+<rect x="420" y="100" width="290" height="148" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 420 130 L 420 104 Q 420 100 424 100 L 706 100 Q 710 100 710 104 L 710 130 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="430" y="120" text-anchor="start" class="head">order_batches</text>
+<text x="700" y="120" text-anchor="end" class="short">Lần ghi nhận</text>
+<text x="428" y="144" text-anchor="start" class="tag">PK</text>
+<text x="472" y="144" text-anchor="start" class="mono">batch_id</text>
+<text x="702" y="144" text-anchor="end" class="typ">BIGINT</text>
+<text x="428" y="162" text-anchor="start" class="tag">FK</text>
+<text x="472" y="162" text-anchor="start" class="mono">order_id</text>
+<text x="702" y="162" text-anchor="end" class="typ">BIGINT</text>
+<text x="472" y="180" text-anchor="start" class="mono">source_type</text>
+<text x="702" y="180" text-anchor="end" class="typ">VARCHAR(20)</text>
+<text x="428" y="198" text-anchor="start" class="tag">UK</text>
+<text x="472" y="198" text-anchor="start" class="mono">idempotency_key</text>
+<text x="702" y="198" text-anchor="end" class="typ">VARCHAR(100)</text>
+<text x="428" y="216" text-anchor="start" class="tag">FK</text>
+<text x="472" y="216" text-anchor="start" class="mono">approved_by</text>
+<text x="702" y="216" text-anchor="end" class="typ">BIGINT NULL</text>
+<text x="472" y="234" text-anchor="start" class="mono">created_at</text>
+<text x="702" y="234" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<rect x="800" y="200" width="330" height="364" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 800 230 L 800 204 Q 800 200 804 200 L 1126 200 Q 1130 200 1130 204 L 1130 230 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="810" y="220" text-anchor="start" class="head">order_items</text>
+<text x="1120" y="220" text-anchor="end" class="short">Dòng món</text>
+<text x="808" y="244" text-anchor="start" class="tag">PK</text>
+<text x="852" y="244" text-anchor="start" class="mono">order_item_id</text>
+<text x="1122" y="244" text-anchor="end" class="typ">BIGINT</text>
+<text x="808" y="262" text-anchor="start" class="tag">FK</text>
+<text x="852" y="262" text-anchor="start" class="mono">order_id</text>
+<text x="1122" y="262" text-anchor="end" class="typ">BIGINT</text>
+<text x="808" y="280" text-anchor="start" class="tag">FK</text>
+<text x="852" y="280" text-anchor="start" class="mono">batch_id</text>
+<text x="1122" y="280" text-anchor="end" class="typ">BIGINT</text>
+<text x="808" y="298" text-anchor="start" class="tag">FK</text>
+<text x="852" y="298" text-anchor="start" class="mono">dish_id</text>
+<text x="1122" y="298" text-anchor="end" class="typ">BIGINT</text>
+<text x="852" y="316" text-anchor="start" class="mono">dish_name</text>
+<text x="1122" y="316" text-anchor="end" class="typ">VARCHAR(150)</text>
+<text x="852" y="334" text-anchor="start" class="mono">unit_price</text>
+<text x="1122" y="334" text-anchor="end" class="typ">INTEGER</text>
+<text x="852" y="352" text-anchor="start" class="mono">quantity</text>
+<text x="1122" y="352" text-anchor="end" class="typ">INTEGER</text>
+<text x="852" y="370" text-anchor="start" class="mono">note</text>
+<text x="1122" y="370" text-anchor="end" class="typ">VARCHAR(300) NULL</text>
+<text x="852" y="388" text-anchor="start" class="mono">status</text>
+<text x="1122" y="388" text-anchor="end" class="typ">VARCHAR(15)</text>
+<text x="852" y="406" text-anchor="start" class="mono">unavailable_reason</text>
+<text x="1122" y="406" text-anchor="end" class="typ">VARCHAR(255) NULL</text>
+<text x="808" y="424" text-anchor="start" class="tag">FK</text>
+<text x="852" y="424" text-anchor="start" class="mono">started_by</text>
+<text x="1122" y="424" text-anchor="end" class="typ">BIGINT NULL</text>
+<text x="852" y="442" text-anchor="start" class="mono">started_at</text>
+<text x="1122" y="442" text-anchor="end" class="typ">TIMESTAMPTZ NULL</text>
+<text x="852" y="460" text-anchor="start" class="mono">ready_at</text>
+<text x="1122" y="460" text-anchor="end" class="typ">TIMESTAMPTZ NULL</text>
+<text x="808" y="478" text-anchor="start" class="tag">FK</text>
+<text x="852" y="478" text-anchor="start" class="mono">served_by</text>
+<text x="1122" y="478" text-anchor="end" class="typ">BIGINT NULL</text>
+<text x="852" y="496" text-anchor="start" class="mono">served_at</text>
+<text x="1122" y="496" text-anchor="end" class="typ">TIMESTAMPTZ NULL</text>
+<text x="852" y="514" text-anchor="start" class="mono">version</text>
+<text x="1122" y="514" text-anchor="end" class="typ">INTEGER</text>
+<text x="852" y="532" text-anchor="start" class="mono">created_at</text>
+<text x="1122" y="532" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<text x="852" y="550" text-anchor="start" class="mono">updated_at</text>
+<text x="1122" y="550" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<rect x="1220" y="516" width="290" height="256" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 1220 546 L 1220 520 Q 1220 516 1224 516 L 1506 516 Q 1510 516 1510 520 L 1510 546 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="1230" y="536" text-anchor="start" class="head">order_item_logs</text>
+<text x="1500" y="536" text-anchor="end" class="short">Nhật ký sửa/hủy</text>
+<text x="1228" y="560" text-anchor="start" class="tag">PK</text>
+<text x="1272" y="560" text-anchor="start" class="mono">log_id</text>
+<text x="1502" y="560" text-anchor="end" class="typ">BIGINT</text>
+<text x="1228" y="578" text-anchor="start" class="tag">FK</text>
+<text x="1272" y="578" text-anchor="start" class="mono">order_item_id</text>
+<text x="1502" y="578" text-anchor="end" class="typ">BIGINT</text>
+<text x="1272" y="596" text-anchor="start" class="mono">action</text>
+<text x="1502" y="596" text-anchor="end" class="typ">VARCHAR(20)</text>
+<text x="1272" y="614" text-anchor="start" class="mono">old_quantity</text>
+<text x="1502" y="614" text-anchor="end" class="typ">INTEGER NULL</text>
+<text x="1272" y="632" text-anchor="start" class="mono">new_quantity</text>
+<text x="1502" y="632" text-anchor="end" class="typ">INTEGER NULL</text>
+<text x="1272" y="650" text-anchor="start" class="mono">old_note</text>
+<text x="1502" y="650" text-anchor="end" class="typ">VARCHAR(300) NULL</text>
+<text x="1272" y="668" text-anchor="start" class="mono">new_note</text>
+<text x="1502" y="668" text-anchor="end" class="typ">VARCHAR(300) NULL</text>
+<text x="1272" y="686" text-anchor="start" class="mono">reason</text>
+<text x="1502" y="686" text-anchor="end" class="typ">VARCHAR(255) NULL</text>
+<text x="1272" y="704" text-anchor="start" class="mono">actor_type</text>
+<text x="1502" y="704" text-anchor="end" class="typ">VARCHAR(10)</text>
+<text x="1228" y="722" text-anchor="start" class="tag">FK</text>
+<text x="1272" y="722" text-anchor="start" class="mono">actor_user_id</text>
+<text x="1502" y="722" text-anchor="end" class="typ">BIGINT NULL</text>
+<text x="1228" y="740" text-anchor="start" class="tag">FK</text>
+<text x="1272" y="740" text-anchor="start" class="mono">actor_token_id</text>
+<text x="1502" y="740" text-anchor="end" class="typ">BIGINT NULL</text>
+<text x="1272" y="758" text-anchor="start" class="mono">created_at</text>
+<text x="1502" y="758" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<rect x="420" y="580" width="290" height="238" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 420 610 L 420 584 Q 420 580 424 580 L 706 580 Q 710 580 710 584 L 710 610 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="430" y="600" text-anchor="start" class="head">invoices</text>
+<text x="700" y="600" text-anchor="end" class="short">Hóa đơn</text>
+<text x="428" y="624" text-anchor="start" class="tag">PK</text>
+<text x="472" y="624" text-anchor="start" class="mono">invoice_id</text>
+<text x="702" y="624" text-anchor="end" class="typ">BIGINT</text>
+<text x="428" y="642" text-anchor="start" class="tag">UK</text>
+<text x="472" y="642" text-anchor="start" class="mono">invoice_code</text>
+<text x="702" y="642" text-anchor="end" class="typ">VARCHAR(30)</text>
+<text x="428" y="660" text-anchor="start" class="tag">FK</text>
+<text x="472" y="660" text-anchor="start" class="mono">order_id</text>
+<text x="702" y="660" text-anchor="end" class="typ">BIGINT</text>
+<text x="472" y="678" text-anchor="start" class="mono">invoice_type</text>
+<text x="702" y="678" text-anchor="end" class="typ">VARCHAR(10)</text>
+<text x="472" y="696" text-anchor="start" class="mono">total_amount</text>
+<text x="702" y="696" text-anchor="end" class="typ">INTEGER</text>
+<text x="472" y="714" text-anchor="start" class="mono">status</text>
+<text x="702" y="714" text-anchor="end" class="typ">VARCHAR(10)</text>
+<text x="428" y="732" text-anchor="start" class="tag">FK</text>
+<text x="472" y="732" text-anchor="start" class="mono">created_by</text>
+<text x="702" y="732" text-anchor="end" class="typ">BIGINT</text>
+<text x="472" y="750" text-anchor="start" class="mono">created_at</text>
+<text x="702" y="750" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<text x="428" y="768" text-anchor="start" class="tag">FK</text>
+<text x="472" y="768" text-anchor="start" class="mono">voided_by</text>
+<text x="702" y="768" text-anchor="end" class="typ">BIGINT NULL</text>
+<text x="472" y="786" text-anchor="start" class="mono">voided_at</text>
+<text x="702" y="786" text-anchor="end" class="typ">TIMESTAMPTZ NULL</text>
+<text x="472" y="804" text-anchor="start" class="mono">void_reason</text>
+<text x="702" y="804" text-anchor="end" class="typ">VARCHAR(255) NULL</text>
+<rect x="800" y="624" width="330" height="148" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 800 654 L 800 628 Q 800 624 804 624 L 1126 624 Q 1130 624 1130 628 L 1130 654 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="810" y="644" text-anchor="start" class="head">invoice_items</text>
+<text x="1120" y="644" text-anchor="end" class="short">Mục thanh toán</text>
+<text x="808" y="668" text-anchor="start" class="tag">PK</text>
+<text x="852" y="668" text-anchor="start" class="mono">invoice_item_id</text>
+<text x="1122" y="668" text-anchor="end" class="typ">BIGINT</text>
+<text x="808" y="686" text-anchor="start" class="tag">FK</text>
+<text x="852" y="686" text-anchor="start" class="mono">invoice_id</text>
+<text x="1122" y="686" text-anchor="end" class="typ">BIGINT</text>
+<text x="808" y="704" text-anchor="start" class="tag">FK</text>
+<text x="852" y="704" text-anchor="start" class="mono">order_item_id</text>
+<text x="1122" y="704" text-anchor="end" class="typ">BIGINT</text>
+<text x="852" y="722" text-anchor="start" class="mono">quantity</text>
+<text x="1122" y="722" text-anchor="end" class="typ">INTEGER</text>
+<text x="852" y="740" text-anchor="start" class="mono">unit_price</text>
+<text x="1122" y="740" text-anchor="end" class="typ">INTEGER</text>
+<text x="852" y="758" text-anchor="start" class="mono">line_amount</text>
+<text x="1122" y="758" text-anchor="end" class="typ">INTEGER</text>
+<rect x="420" y="878" width="290" height="166" rx="4" fill="#fff" stroke="#6b7280" stroke-width="1.2"/>
+<path d="M 420 908 L 420 882 Q 420 878 424 878 L 706 878 Q 710 878 710 882 L 710 908 Z" fill="#e5e7eb" stroke="#6b7280" stroke-width="1.2"/>
+<text x="430" y="898" text-anchor="start" class="head">payments</text>
+<text x="700" y="898" text-anchor="end" class="short">Khoản thu</text>
+<text x="428" y="922" text-anchor="start" class="tag">PK</text>
+<text x="472" y="922" text-anchor="start" class="mono">payment_id</text>
+<text x="702" y="922" text-anchor="end" class="typ">BIGINT</text>
+<text x="428" y="940" text-anchor="start" class="tag">FK,UK</text>
+<text x="472" y="940" text-anchor="start" class="mono">invoice_id</text>
+<text x="702" y="940" text-anchor="end" class="typ">BIGINT</text>
+<text x="428" y="958" text-anchor="start" class="tag">UK</text>
+<text x="472" y="958" text-anchor="start" class="mono">idempotency_key</text>
+<text x="702" y="958" text-anchor="end" class="typ">VARCHAR(100)</text>
+<text x="472" y="976" text-anchor="start" class="mono">amount</text>
+<text x="702" y="976" text-anchor="end" class="typ">INTEGER</text>
+<text x="472" y="994" text-anchor="start" class="mono">method</text>
+<text x="702" y="994" text-anchor="end" class="typ">VARCHAR(15)</text>
+<text x="428" y="1012" text-anchor="start" class="tag">FK</text>
+<text x="472" y="1012" text-anchor="start" class="mono">collected_by</text>
+<text x="702" y="1012" text-anchor="end" class="typ">BIGINT</text>
+<text x="472" y="1030" text-anchor="start" class="mono">paid_at</text>
+<text x="702" y="1030" text-anchor="end" class="typ">TIMESTAMPTZ</text>
+<polyline points="185.0,266 185.0,326" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#zero-many)"/>
+<text x="193.0" y="300.0" text-anchor="start" class="card">1 : 0..*</text>
+<polyline points="185.0,510 185.0,570" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#many)"/>
+<text x="193.0" y="544.0" text-anchor="start" class="card">1 : 1..*</text>
+<polyline points="330,400 420,400" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#zero-one)"/>
+<text x="375.0" y="393" text-anchor="middle" class="card">1 : 0..1</text>
+<polyline points="565.0,326 565.0,248" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#many)"/>
+<text x="573.0" y="291.0" text-anchor="start" class="card">1 : 1..*</text>
+<polyline points="710,400 800,400" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#many)"/>
+<text x="755.0" y="393" text-anchor="middle" class="card">1 : 1..*</text>
+<polyline points="710,224 800,224" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#many)"/>
+<text x="755.0" y="217" text-anchor="middle" class="card">1 : 1..*</text>
+<polyline points="1365.0,212 1365.0,272" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#zero-many)"/>
+<text x="1373.0" y="246.0" text-anchor="start" class="card">1 : 0..*</text>
+<polyline points="1220,360 1130,360" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#zero-many)"/>
+<text x="1175.0" y="353" text-anchor="middle" class="card">1 : 0..*</text>
+<polyline points="1130,540 1220,540" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#zero-many)"/>
+<text x="1175.0" y="533" text-anchor="middle" class="card">1 : 0..*</text>
+<polyline points="565.0,510 565.0,580" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#zero-many)"/>
+<text x="573.0" y="549.0" text-anchor="start" class="card">1 : 0..*</text>
+<polyline points="710,700 800,700" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#many)"/>
+<text x="755.0" y="693" text-anchor="middle" class="card">1 : 1..*</text>
+<polyline points="965.0,564 965.0,624" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#zero-many)"/>
+<text x="973.0" y="598.0" text-anchor="start" class="card">1 : 0..*</text>
+<polyline points="565.0,818 565.0,878" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#zero-one)"/>
+<text x="573.0" y="852.0" text-anchor="start" class="card">1 : 0..1</text>
+<polyline points="185.0,1032 185.0,972" fill="none" stroke="#374151" stroke-width="1.4" marker-start="url(#one)" marker-end="url(#zero-many)"/>
+<text x="193.0" y="1006.0" text-anchor="start" class="card">1 : 0..*</text>
+<rect x="40" y="1166" width="1470" height="74" rx="4" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="54" y="1187" text-anchor="start" class="small">PK khóa chính · FK khóa ngoại · UK duy nhất · NULL cho phép rỗng; cột không ghi NULL là NOT NULL. Nhãn trên đường nối là bội số cha : con, ví dụ 1 : 0..* là một bản ghi cha có không hoặc nhiều bản ghi con.</text>
+<text x="54" y="1207" text-anchor="start" class="small">Khóa ngoại tới users (opened_by, closed_by, approved_by, started_by, served_by, created_by, voided_by, collected_by, actor_user_id) không vẽ đường nối để tránh rối; xem cột FK.</text>
+<text x="54" y="1227" text-anchor="start" class="small">Ràng buộc nhiều cột, CHECK và partial index: xem Mục 4.2.1. Tiền tính bằng VND, kiểu INTEGER.</text>
+</svg>

@@ -7,10 +7,253 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model MenuItem {
-  id        String  @id @default(cuid())
-  code      String  @unique
-  name      String
-  priceVnd  Int
-  available Boolean @default(true)
+model Role {
+  roleId   Int    @id @default(autoincrement()) @map("role_id") @db.SmallInt
+  roleCode String @unique @map("role_code") @db.VarChar(20)
+  roleName String @map("role_name") @db.VarChar(100)
+
+  users User[]
+
+  @@map("roles")
+}
+
+model User {
+  userId       BigInt   @id @default(autoincrement()) @map("user_id")
+  username     String   @db.VarChar(50)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  fullName     String   @map("full_name") @db.VarChar(100)
+  roleId       Int      @map("role_id") @db.SmallInt
+  isActive     Boolean  @default(true) @map("is_active")
+  tokenVersion Int      @default(1) @map("token_version")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  role               Role           @relation(fields: [roleId], references: [roleId], onDelete: Restrict)
+  openedSessions     TableSession[] @relation("SessionOpenedBy")
+  closedSessions     TableSession[] @relation("SessionClosedBy")
+  approvedBatches    OrderBatch[]   @relation("BatchApprovedBy")
+  startedOrderItems  OrderItem[]    @relation("ItemStartedBy")
+  servedOrderItems   OrderItem[]    @relation("ItemServedBy")
+  orderItemLogs      OrderItemLog[] @relation("LogActorUser")
+  createdInvoices    Invoice[]      @relation("InvoiceCreatedBy")
+  voidedInvoices     Invoice[]      @relation("InvoiceVoidedBy")
+  collectedPayments  Payment[]      @relation("PaymentCollectedBy")
+
+  @@map("users")
+}
+
+model CafeTable {
+  tableId   BigInt   @id @default(autoincrement()) @map("table_id")
+  area      String   @default("Mặc định") @db.VarChar(80)
+  tableName String   @map("table_name") @db.VarChar(50)
+  qrToken   String   @unique @map("qr_token") @db.VarChar(64)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sessions TableSession[]
+
+  @@unique([area, tableName])
+  @@map("tables")
+}
+
+model TableSession {
+  sessionId   BigInt    @id @default(autoincrement()) @map("session_id")
+  tableId     BigInt    @map("table_id")
+  status      String    @default("OPEN") @db.VarChar(10)
+  openedBy    BigInt    @map("opened_by")
+  openedAt    DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  closedBy    BigInt?   @map("closed_by")
+  closedAt    DateTime? @map("closed_at") @db.Timestamptz(6)
+  closeReason String?   @map("close_reason") @db.VarChar(10)
+
+  table         CafeTable      @relation(fields: [tableId], references: [tableId], onDelete: Restrict)
+  openedByUser  User           @relation("SessionOpenedBy", fields: [openedBy], references: [userId], onDelete: Restrict)
+  closedByUser  User?          @relation("SessionClosedBy", fields: [closedBy], references: [userId], onDelete: Restrict)
+  tokens        SessionToken[]
+  order         Order?
+
+  @@map("table_sessions")
+}
+
+model SessionToken {
+  tokenId   BigInt    @id @default(autoincrement()) @map("token_id")
+  sessionId BigInt    @map("session_id")
+  tokenHash String    @unique @map("token_hash") @db.VarChar(64)
+  issuedAt  DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  session       TableSession   @relation(fields: [sessionId], references: [sessionId], onDelete: Restrict)
+  orderItemLogs OrderItemLog[] @relation("LogActorToken")
+
+  @@map("session_tokens")
+}
+
+model Category {
+  categoryId   BigInt  @id @default(autoincrement()) @map("category_id")
+  name         String  @unique @db.VarChar(100)
+  displayOrder Int     @default(0) @map("display_order")
+  isActive     Boolean @default(true) @map("is_active")
+
+  dishes Dish[]
+
+  @@map("categories")
+}
+
+model Dish {
+  dishId      BigInt   @id @default(autoincrement()) @map("dish_id")
+  categoryId  BigInt   @map("category_id")
+  name        String   @db.VarChar(150)
+  description String?
+  price       Int
+  status      String   @default("AVAILABLE") @db.VarChar(15)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  category   Category    @relation(fields: [categoryId], references: [categoryId], onDelete: Restrict)
+  orderItems OrderItem[]
+
+  @@map("dishes")
+}
+
+model Order {
+  orderId   BigInt    @id @default(autoincrement()) @map("order_id")
+  sessionId BigInt    @unique @map("session_id")
+  orderCode String    @unique @map("order_code") @db.VarChar(30)
+  status    String    @default("OPEN") @db.VarChar(20)
+  version   Int       @default(1)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  closedAt  DateTime? @map("closed_at") @db.Timestamptz(6)
+
+  session  TableSession @relation(fields: [sessionId], references: [sessionId], onDelete: Restrict)
+  batches  OrderBatch[]
+  items    OrderItem[]
+  invoices Invoice[]
+
+  @@index([createdAt], map: "ix_orders_created_at")
+  @@map("orders")
+}
+
+model OrderBatch {
+  batchId        BigInt   @id @default(autoincrement()) @map("batch_id")
+  orderId        BigInt   @map("order_id")
+  sourceType     String   @map("source_type") @db.VarChar(20)
+  idempotencyKey String   @unique @map("idempotency_key") @db.VarChar(100)
+  approvedBy     BigInt?  @map("approved_by")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  order          Order       @relation(fields: [orderId], references: [orderId], onDelete: Restrict)
+  approvedByUser User?       @relation("BatchApprovedBy", fields: [approvedBy], references: [userId], onDelete: Restrict)
+  items          OrderItem[]
+
+  @@map("order_batches")
+}
+
+model OrderItem {
+  orderItemId       BigInt    @id @default(autoincrement()) @map("order_item_id")
+  orderId           BigInt    @map("order_id")
+  batchId           BigInt    @map("batch_id")
+  dishId            BigInt    @map("dish_id")
+  dishName          String    @map("dish_name") @db.VarChar(150)
+  unitPrice         Int       @map("unit_price")
+  quantity          Int
+  note              String?   @db.VarChar(300)
+  status            String    @default("CONFIRMED") @db.VarChar(15)
+  unavailableReason String?   @map("unavailable_reason") @db.VarChar(255)
+  startedBy         BigInt?   @map("started_by")
+  startedAt         DateTime? @map("started_at") @db.Timestamptz(6)
+  readyAt           DateTime? @map("ready_at") @db.Timestamptz(6)
+  servedBy          BigInt?   @map("served_by")
+  servedAt          DateTime? @map("served_at") @db.Timestamptz(6)
+  version           Int       @default(1)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  order         Order          @relation(fields: [orderId], references: [orderId], onDelete: Restrict)
+  batch         OrderBatch     @relation(fields: [batchId], references: [batchId], onDelete: Restrict)
+  dish          Dish           @relation(fields: [dishId], references: [dishId], onDelete: Restrict)
+  startedByUser User?          @relation("ItemStartedBy", fields: [startedBy], references: [userId], onDelete: Restrict)
+  servedByUser  User?          @relation("ItemServedBy", fields: [servedBy], references: [userId], onDelete: Restrict)
+  logs          OrderItemLog[]
+  invoiceItems  InvoiceItem[]
+
+  @@index([orderId, status], map: "ix_order_items_order_status")
+  @@index([status, createdAt], map: "ix_order_items_status_created")
+  @@map("order_items")
+}
+
+model OrderItemLog {
+  logId        BigInt   @id @default(autoincrement()) @map("log_id")
+  orderItemId  BigInt   @map("order_item_id")
+  action       String   @db.VarChar(20)
+  oldQuantity  Int?     @map("old_quantity")
+  newQuantity  Int?     @map("new_quantity")
+  oldNote      String?  @map("old_note") @db.VarChar(300)
+  newNote      String?  @map("new_note") @db.VarChar(300)
+  reason       String?  @db.VarChar(255)
+  actorType    String   @map("actor_type") @db.VarChar(10)
+  actorUserId  BigInt?  @map("actor_user_id")
+  actorTokenId BigInt?  @map("actor_token_id")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  orderItem  OrderItem     @relation(fields: [orderItemId], references: [orderItemId], onDelete: Restrict)
+  actorUser  User?         @relation("LogActorUser", fields: [actorUserId], references: [userId], onDelete: Restrict)
+  actorToken SessionToken? @relation("LogActorToken", fields: [actorTokenId], references: [tokenId], onDelete: Restrict)
+
+  @@map("order_item_logs")
+}
+
+model Invoice {
+  invoiceId   BigInt    @id @default(autoincrement()) @map("invoice_id")
+  invoiceCode String    @unique @map("invoice_code") @db.VarChar(30)
+  orderId     BigInt    @map("order_id")
+  invoiceType String    @map("invoice_type") @db.VarChar(10)
+  totalAmount Int       @map("total_amount")
+  status      String    @default("WAITING") @db.VarChar(10)
+  createdBy   BigInt    @map("created_by")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  voidedBy    BigInt?   @map("voided_by")
+  voidedAt    DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidReason  String?   @map("void_reason") @db.VarChar(255)
+
+  order         Order         @relation(fields: [orderId], references: [orderId], onDelete: Restrict)
+  createdByUser User          @relation("InvoiceCreatedBy", fields: [createdBy], references: [userId], onDelete: Restrict)
+  voidedByUser  User?         @relation("InvoiceVoidedBy", fields: [voidedBy], references: [userId], onDelete: Restrict)
+  items         InvoiceItem[]
+  payment       Payment?
+
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  invoiceItemId BigInt @id @default(autoincrement()) @map("invoice_item_id")
+  invoiceId     BigInt @map("invoice_id")
+  orderItemId   BigInt @map("order_item_id")
+  quantity      Int
+  unitPrice     Int    @map("unit_price")
+  lineAmount    Int    @map("line_amount")
+
+  invoice   Invoice   @relation(fields: [invoiceId], references: [invoiceId], onDelete: Restrict)
+  orderItem OrderItem @relation(fields: [orderItemId], references: [orderItemId], onDelete: Restrict)
+
+  @@unique([invoiceId, orderItemId])
+  @@index([orderItemId], map: "ix_invoice_items_order_item")
+  @@map("invoice_items")
+}
+
+model Payment {
+  paymentId      BigInt   @id @default(autoincrement()) @map("payment_id")
+  invoiceId      BigInt   @unique @map("invoice_id")
+  idempotencyKey String   @unique @map("idempotency_key") @db.VarChar(100)
+  amount         Int
+  method         String   @db.VarChar(15)
+  collectedBy    BigInt   @map("collected_by")
+  paidAt         DateTime @default(now()) @map("paid_at") @db.Timestamptz(6)
+
+  invoice         Invoice @relation(fields: [invoiceId], references: [invoiceId], onDelete: Restrict)
+  collectedByUser User    @relation("PaymentCollectedBy", fields: [collectedBy], references: [userId], onDelete: Restrict)
+
+  @@index([paidAt], map: "ix_payments_paid_at")
+  @@map("payments")
 }

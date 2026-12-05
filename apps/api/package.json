@@ -10,7 +10,8 @@
     "start": "node --env-file-if-exists=../../.env dist/server.js",
     "db:generate": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js generate",
     "db:migrate": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js migrate dev",
-    "db:seed": "node --env-file-if-exists=../../.env --import tsx prisma/seed.ts"
+    "db:seed": "node --env-file-if-exists=../../.env --import tsx prisma/seed.ts",
+    "test": "node --env-file-if-exists=../../.env --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@cafe/contracts": "0.1.0",
