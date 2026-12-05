@@ -1,12 +1,42 @@
-# Quản lý quán cà phê
+# Quản lý quán cà phê (G18 Coffee)
 
-Nền mã cho đồ án PA03. Bản khởi tạo có một luồng đọc thực đơn từ
-PostgreSQL qua API để nhóm kiểm tra kết nối từ giao diện đến dữ liệu.
+Ứng dụng web quản lý quán cà phê theo mô hình O2O tại bàn qua mã QR, gồm 4 khu vực vai trò (`Khách hàng`, `Phục vụ POS`, `Pha chế KDS`, `Quản lý`) trên một nền mã monorepo (`@cafe/contracts`, `@cafe/api`, `@cafe/web`).
 
-## Chạy trên máy
+---
 
-Cần Node.js 22.12 trở lên, npm và Docker Compose. Trong PowerShell, từ
-thư mục gốc của repo, chạy lần lượt:
+## 1. Hướng dẫn chạy web nhanh (không cần Docker / PostgreSQL / Redis)
+
+Phù hợp để chạy thử giao diện 4 khu vực và kiểm thử luồng API `service` ngay trên máy cá nhân (API tự động dùng kho lưu tạm `InMemory` khi chưa có `.env`).
+
+**Yêu cầu:** Node.js `>= 22.12` và `npm`.
+
+Từ thư mục gốc của repo, chạy lần lượt:
+
+```powershell
+npm install
+npm run db:generate
+npm run dev
+```
+
+> **Lưu ý trên Windows PowerShell:** Nếu PowerShell báo lỗi chặn script `npm.ps1` (`Execution_Policies`), hãy thay `npm` bằng `npm.cmd`:
+> ```powershell
+> npm.cmd install
+> npm.cmd run db:generate
+> npm.cmd run dev
+> ```
+
+Sau khi khởi động thành công, mở trình duyệt tại:
+- **Khách hàng (mặc định):** http://localhost:5173/menu
+- **Phục vụ POS:** http://localhost:5173/pos
+- **Pha chế KDS:** http://localhost:5173/kds
+- **Quản lý (Admin):** http://localhost:5173/admin
+- **Kiểm tra API:** http://127.0.0.1:3001/api/health và http://127.0.0.1:3001/api/tables/QR-B01/access
+
+---
+
+## 2. Chạy đầy đủ với PostgreSQL & Redis (Docker Compose)
+
+Khi cần kết nối cơ sở dữ liệu thật (PostgreSQL + Redis):
 
 ```powershell
 Copy-Item .env.example .env
@@ -18,52 +48,38 @@ npm run db:seed
 npm run dev
 ```
 
-Trên macOS/Linux, dùng `cp .env.example .env` ở bước đầu. Nếu PostgreSQL
-hoặc Redis đã chạy trên máy, có thể cấu hình `DATABASE_URL` và `REDIS_URL`
-trong `.env` theo dịch vụ đang dùng. Khi đổi cổng trong Compose, cập nhật
-URL tương ứng.
+- Trên macOS/Linux, dùng `cp .env.example .env` ở bước đầu.
+- Nếu đã có PostgreSQL/Redis sẵn trên máy, cập nhật `DATABASE_URL` và `REDIS_URL` trong `.env`.
+- Dừng container local bằng `docker compose down`.
+- Khởi động lại `npm run dev` sau khi sửa code backend API.
 
-- Web tại [http://localhost:5173](http://localhost:5173).
-- API qua Vite tại [/api/health](http://localhost:5173/api/health) và
-  [/api/menu](http://localhost:5173/api/menu).
-- Socket.IO có sự kiện thử kết nối `health:ready`.
-- Khởi động lại `npm run dev` sau khi sửa code API.
-- Dừng dịch vụ local bằng `docker compose down`.
+---
 
-Để chạy web và API trong lúc dựng giao diện, chạy `npm ci`,
-`npm run db:generate` và `npm run dev`. API health và Socket.IO hoạt động
-độc lập với dữ liệu thực đơn. Trang thực đơn cần PostgreSQL và dữ liệu seed.
+## 3. Lệnh kiểm tra (Typecheck, Build & Test)
 
-## Cấu trúc repo và phân công
-
-| Đường dẫn | Nội dung |
-| --- | --- |
-| `apps/web/src/areas/` | React + TypeScript + Tailwind. Bốn khu vực `customer`, `pos`, `kds` và `admin`. |
-| `apps/api/src/modules/` | Express. Các mô-đun `auth`, `catalog`, `service`, `billing` và `reports`. |
-| `apps/api/prisma/` | Schema, migration đầu tiên và seed thực đơn mẫu. |
-| `packages/contracts/` | Kiểu TypeScript dùng chung giữa web và API. |
-| `docs/pa03/tham-chieu/` | Đề PA03, proposal, phân công báo cáo và kế hoạch triển khai. |
-
-| Thành viên | Khu vực code chính |
-| --- | --- |
-| Xuân Dương | `service`, Socket.IO, hợp đồng dùng chung và tích hợp. |
-| Quang Tiến | `prisma`, `billing` và `reports`. |
-| Quốc Nghĩa | `auth`, `catalog` và khu vực `admin`. |
-| Hùng Thắng | Khu vực `customer`, `pos` và `kds`. |
-
-Xem [kế hoạch triển khai](docs/pa03/tham-chieu/Ke-hoach-trien-khai-PA03.md)
-để biết đầu ra của từng người và mốc tích hợp. Dùng
-[`project-proposal.md`](docs/pa03/tham-chieu/project-proposal.md) khi cần
-đối chiếu nghiệp vụ.
-
-## Kiểm tra trước khi mở PR
-
-```sh
+```powershell
 npm run db:generate
 npm run typecheck
 npm run build
+npm test -w @cafe/api
 ```
 
-Migration hiện có tạo bảng thực đơn mẫu. Các mô-đun đăng nhập, QR bàn,
-đặt món, pha chế và thanh toán là các phần nhóm sẽ triển khai tiếp.
-Compose đã cấu hình Redis cho phần yêu cầu chờ duyệt.
+---
+
+## 4. Cấu trúc repo và phân công
+
+| Đường dẫn | Nội dung |
+| --- | --- |
+| `apps/web/src/areas/` | React + TypeScript + Tailwind CSS (`customer`, `pos`, `kds`, `admin`). |
+| `apps/api/src/modules/` | Express REST API (`auth`, `catalog`, `service`, `billing`, `reports`). |
+| `apps/api/src/realtime/` | Socket.IO Gateway phân phòng theo vai trò/phiên (`room:pos`, `room:kds`, `room:session:<id>`). |
+| `apps/api/prisma/` | Prisma schema, migration và seed dữ liệu mẫu. |
+| `packages/contracts/` | Kiểu TypeScript dùng chung (DTO, trạng thái, mã lỗi, sự kiện Socket.IO). |
+| `docs/pa03/BAO-CAO-PA03.md` | Báo cáo tổng hợp PA03 của nhóm. |
+
+| Thành viên | Khu vực phụ trách chính |
+| --- | --- |
+| Cao Xuân Dương (TV1) | `service`, Socket.IO, `packages/contracts` và tích hợp. |
+| Nguyễn Hồ Quang Tiến (TV2) | `prisma`, `billing` và `reports`. |
+| Từ Quốc Nghĩa (TV3) | `auth`, `catalog` và khu vực `admin`. |
+| Lê Hùng Thắng (TV4) | Khu vực `customer`, `pos` và `kds`. |

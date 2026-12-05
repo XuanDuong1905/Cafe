@@ -1,0 +1,1153 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+
+import type {
+  AddOrderItemsBody,
+  ApproveOrderResponse,
+  CancelPendingRequestResponse,
+  CloseEmptySessionResponse,
+  CreateOrderRequestBody,
+  CreateOrderResponse,
+  KdsNextItemStatus,
+  KdsQueueItemDto,
+  KdsQueueResponse,
+  OrderDto,
+  OrderItemActionResponse,
+  OrderItemInput,
+  PendingOrderItemDto,
+  PendingOrderRequestDto,
+  PosOverviewResponse,
+  TableAccessResponse,
+  UpdateOrderItemBody,
+  UpdateOrderItemResponse,
+} from '@cafe/contracts';
+
+import type { StaffUserContext } from './auth.js';
+import { ServiceError } from './errors.js';
+import {
+  NOOP_SERVICE_EVENT_PUBLISHER,
+  type ServiceEventPublisher,
+} from './events.js';
+import {
+  DEFAULT_PENDING_TTL_SECONDS,
+  REDIS_KEYS,
+  type PendingRequestStore,
+} from './pending-store.js';
+import type {
+  CreateOrderItemRecordInput,
+  ServiceRepository,
+} from './repository.js';
+
+export interface ServiceFlowOptions {
+  repository: ServiceRepository;
+  pendingStore: PendingRequestStore;
+  publisher?: ServiceEventPublisher;
+  pendingTtlSeconds?: number;
+  now?: () => number;
+}
+
+export class ServiceFlow {
+  private readonly repository: ServiceRepository;
+  private readonly pendingStore: PendingRequestStore;
+  private readonly publisher: ServiceEventPublisher;
+  private readonly pendingTtlSeconds: number;
+  private readonly now: () => number;
+
+  constructor(options: ServiceFlowOptions) {
+    this.repository = options.repository;
+    this.pendingStore = options.pendingStore;
+    this.publisher = options.publisher ?? NOOP_SERVICE_EVENT_PUBLISHER;
+    this.pendingTtlSeconds = options.pendingTtlSeconds ?? DEFAULT_PENDING_TTL_SECONDS;
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  /**
+   * CN-01 / TC-01 / TC-11: Resolve table from static QR code.
+   * Never exposes an active session's order unless caller presents a valid token for that session.
+   */
+  public async accessTableByQr(
+    qrCode: string,
+    sessionToken?: string,
+  ): Promise<TableAccessResponse> {
+    const normalizedQr = qrCode.trim();
+    if (!normalizedQr) {
+      throw new ServiceError(400, 'INVALID_QR', 'Mã QR bàn không hợp lệ.');
+    }
+
+    const table = await this.repository.findTableByQrCode(normalizedQr);
+    if (!table) {
+      throw new ServiceError(404, 'INVALID_QR', 'Không tìm thấy bàn tương ứng với mã QR.');
+    }
+
+    if (table.operationalStatus !== 'ACTIVE') {
+      throw new ServiceError(
+        403,
+        'TABLE_INACTIVE',
+        'Bàn hiện đang ngừng phục vụ, không thể đặt món.',
+      );
+    }
+
+    const openSession = await this.repository.findOpenSessionByTableId(table.id);
+    if (!openSession) {
+      return {
+        table,
+        hasOpenSession: false,
+        hasSessionAccess: false,
+        session: null,
+        order: null,
+      };
+    }
+
+    if (sessionToken) {
+      const access = await this.repository.findSessionAccessByToken(sessionToken);
+      if (access && access.sessionId === openSession.id) {
+        const order = await this.repository.findOrderBySessionId(openSession.id);
+        return {
+          table,
+          hasOpenSession: true,
+          hasSessionAccess: true,
+          session: openSession,
+          order,
+        };
+      }
+    }
+
+    return {
+      table,
+      hasOpenSession: true,
+      hasSessionAccess: false,
+      session: null,
+      order: null,
+    };
+  }
+
+  /**
+   * CN-02 / CN-03 / QD-03..QD-05 / QD-12 / TC-02..TC-05:
+   * - Validates items, quantities, menu availability, and displayed prices.
+   * - Supports Idempotency-Key so retries never create duplicates.
+   * - If table has no open session (or caller is a new unverified guest at table): stores PENDING in Redis with TTL
+   *   and emits `order:pending` ONLY to POS (never to KDS).
+   * - If table has an open session and caller holds a valid sessionToken: appends directly to the PostgreSQL order.
+   */
+  public async createOrder(
+    body: CreateOrderRequestBody,
+    options: { sessionToken?: string; idempotencyKey?: string } = {},
+  ): Promise<{ statusCode: number; payload: CreateOrderResponse }> {
+    const idempotencyKey = options.idempotencyKey?.trim();
+    if (idempotencyKey) {
+      const cached = await this.pendingStore.getIdempotencyRecord('create-order', idempotencyKey);
+      if (cached) {
+        return {
+          statusCode: cached.statusCode,
+          payload: cached.body as CreateOrderResponse,
+        };
+      }
+    }
+
+    const validatedInputs = this.validateOrderItemInputs(body.items);
+
+    const table = body.qrCode
+      ? await this.repository.findTableByQrCode(body.qrCode.trim())
+      : body.tableId
+        ? await this.repository.findTableById(body.tableId.trim())
+        : null;
+
+    if (!table) {
+      throw new ServiceError(404, 'INVALID_QR', 'Không tìm thấy bàn hợp lệ để đặt món.');
+    }
+
+    if (table.operationalStatus !== 'ACTIVE') {
+      throw new ServiceError(
+        403,
+        'TABLE_INACTIVE',
+        'Bàn hiện đang ngừng phục vụ, không thể đặt món.',
+      );
+    }
+
+    const resolvedItems = await this.resolveAndValidateMenuItems(validatedInputs, true);
+    const openSession = await this.repository.findOpenSessionByTableId(table.id);
+
+    if (openSession && options.sessionToken) {
+      const access = await this.repository.findSessionAccessByToken(options.sessionToken);
+      if (!access || access.sessionId !== openSession.id) {
+        throw new ServiceError(
+          403,
+          'SESSION_ACCESS_DENIED',
+          'Phiên truy cập cũ không có quyền đặt món vào lượt phục vụ hiện tại của bàn.',
+        );
+      }
+
+      const updatedOrder = await this.repository.runInTransaction(async (tx) => {
+        const existingOrder = await tx.findOrderBySessionId(openSession.id);
+        if (!existingOrder) {
+          return tx.createOrder({
+            sessionId: openSession.id,
+            tableId: table.id,
+            tableCode: table.code,
+            items: resolvedItems,
+          });
+        }
+
+        if (existingOrder.status !== 'OPEN') {
+          throw new ServiceError(
+            409,
+            'ORDER_LOCKED_FOR_PAYMENT',
+            'Đơn đang chờ thanh toán hoặc đã kết thúc, không thể gọi thêm món.',
+          );
+        }
+
+        return tx.addOrderItems(existingOrder.id, resolvedItems);
+      });
+
+      this.publisher.emitOrderUpdated({
+        order: updatedOrder,
+        reason: 'ITEMS_ADDED',
+        notifyKds: true,
+      });
+
+      const payload: CreateOrderResponse = { mode: 'DIRECT_ORDER', order: updatedOrder };
+      if (idempotencyKey) {
+        await this.pendingStore.saveIdempotencyRecord('create-order', idempotencyKey, {
+          statusCode: 201,
+          body: payload,
+          createdAt: new Date(this.now()).toISOString(),
+        });
+      }
+
+      return { statusCode: 201, payload };
+    }
+
+    // If caller supplied a stale sessionToken while table has no open session, reject per TC-11.
+    if (!openSession && options.sessionToken) {
+      const access = await this.repository.findSessionAccessByToken(options.sessionToken);
+      if (!access) {
+        throw new ServiceError(
+          403,
+          'SESSION_ACCESS_DENIED',
+          'Phiên truy cập trước đó đã kết thúc. Vui lòng quét lại mã QR tại bàn.',
+        );
+      }
+    }
+
+    const nowMs = this.now();
+    const requestId = `REQ-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const pendingToken = `pt_${randomBytes(16).toString('hex')}`;
+    const pendingItems: PendingOrderItemDto[] = resolvedItems.map((item, idx) => ({
+      id: `PIT-${idx + 1}-${randomUUID().slice(0, 6).toUpperCase()}`,
+      menuItemId: item.menuItemId,
+      name: item.name,
+      quantity: item.quantity,
+      unitPriceVnd: item.unitPriceVnd,
+      note: item.note,
+    }));
+
+    const totalVnd = pendingItems.reduce(
+      (sum, item) => sum + item.quantity * item.unitPriceVnd,
+      0,
+    );
+
+    const pendingRequest: PendingOrderRequestDto = {
+      id: requestId,
+      tableId: table.id,
+      tableCode: table.code,
+      status: 'PENDING',
+      items: pendingItems,
+      totalVnd,
+      createdAt: new Date(nowMs).toISOString(),
+      expiresAt: new Date(nowMs + this.pendingTtlSeconds * 1000).toISOString(),
+    };
+
+    await this.pendingStore.savePendingRequest(
+      { request: pendingRequest, pendingToken },
+      this.pendingTtlSeconds,
+    );
+
+    // Emit ONLY to POS (never to KDS before approval & PostgreSQL commit).
+    this.publisher.emitOrderPending(pendingRequest);
+
+    const payload: CreateOrderResponse = {
+      mode: 'PENDING',
+      request: pendingRequest,
+      pendingToken,
+    };
+
+    if (idempotencyKey) {
+      await this.pendingStore.saveIdempotencyRecord('create-order', idempotencyKey, {
+        statusCode: 202,
+        body: payload,
+        createdAt: new Date(nowMs).toISOString(),
+      });
+    }
+
+    return { statusCode: 202, payload };
+  }
+
+  /**
+   * CN-04 / TC-11: Retrieve order details for authorized customer session or staff.
+   */
+  public async getOrder(
+    orderId: string,
+    actor: { sessionToken?: string; staff?: StaffUserContext },
+  ): Promise<OrderDto> {
+    const order = await this.repository.findOrderById(orderId);
+    if (!order) {
+      throw new ServiceError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng.');
+    }
+
+    if (actor.staff) {
+      return order;
+    }
+
+    if (actor.sessionToken) {
+      const access = await this.repository.findSessionAccessByToken(actor.sessionToken);
+      if (access && access.sessionId === order.sessionId) {
+        return order;
+      }
+    }
+
+    throw new ServiceError(
+      403,
+      'SESSION_ACCESS_DENIED',
+      'Bạn không có quyền xem đơn hàng của lượt phục vụ này.',
+    );
+  }
+
+  /**
+   * QD-07: Cancel a PENDING request stored in Redis before SERVER approves it.
+   */
+  public async cancelPendingRequest(
+    requestId: string,
+    actor: { pendingToken?: string; staff?: StaffUserContext },
+  ): Promise<CancelPendingRequestResponse> {
+    const stored = await this.pendingStore.getPendingRequest(requestId);
+    if (!stored) {
+      throw new ServiceError(
+        410,
+        'REQUEST_EXPIRED',
+        'Yêu cầu chờ duyệt không tồn tại, đã hết hạn hoặc đã được xử lý.',
+      );
+    }
+
+    const isServer = actor.staff?.role === 'SERVER';
+    const isOwner = Boolean(actor.pendingToken && actor.pendingToken === stored.pendingToken);
+    if (!isServer && !isOwner) {
+      throw new ServiceError(
+        403,
+        'SESSION_ACCESS_DENIED',
+        'Không có quyền hủy yêu cầu chờ duyệt này.',
+      );
+    }
+
+    await this.pendingStore.deletePendingRequest(stored.request.id, stored.request.tableId);
+    return {
+      request: {
+        ...stored.request,
+        status: 'CANCELLED',
+      },
+    };
+  }
+
+  /**
+   * CN-02 / CN-12 / QD-01 / QD-05 / QD-12 / TC-02 / TC-03 / TC-19:
+   * - Acquires Redis distributed locks on requestId and tableId to prevent duplicate approvals.
+   * - Re-validates menu availability while preserving locked unitPriceVnd from the pending request.
+   * - Commits ServiceSession + SessionAccess + Order + OrderItems in ONE PostgreSQL transaction.
+   * - Deletes Redis pending record and emits `order:confirmed` to KDS ONLY AFTER commit succeeds.
+   */
+  public async approvePendingRequest(
+    requestId: string,
+    staff: StaffUserContext,
+    idempotencyKey?: string,
+  ): Promise<ApproveOrderResponse> {
+    if (staff.role !== 'SERVER') {
+      throw new ServiceError(403, 'FORBIDDEN', 'Chỉ nhân viên phục vụ mới được duyệt yêu cầu.');
+    }
+
+    const idemKey = idempotencyKey?.trim();
+    if (idemKey) {
+      const cached = await this.pendingStore.getIdempotencyRecord('approve-order', idemKey);
+      if (cached) {
+        return cached.body as ApproveOrderResponse;
+      }
+    }
+
+    const approveLockKey = REDIS_KEYS.approveLock(requestId);
+    const approveLockToken = await this.pendingStore.acquireLock(approveLockKey, 10_000);
+    if (!approveLockToken) {
+      throw new ServiceError(
+        409,
+        'REQUEST_ALREADY_PROCESSED',
+        'Yêu cầu này đang được nhân viên khác xử lý.',
+      );
+    }
+
+    let tableLockKey: string | null = null;
+    let tableLockToken: string | null = null;
+
+    try {
+      const stored = await this.pendingStore.getPendingRequest(requestId);
+      if (!stored) {
+        throw new ServiceError(
+          410,
+          'REQUEST_EXPIRED',
+          'Yêu cầu chờ duyệt đã hết hạn hoặc đã được xử lý trước đó.',
+        );
+      }
+
+      tableLockKey = REDIS_KEYS.tableLock(stored.request.tableId);
+      tableLockToken = await this.pendingStore.acquireLock(tableLockKey, 10_000);
+      if (!tableLockToken) {
+        throw new ServiceError(
+          409,
+          'CONCURRENT_MODIFICATION',
+          'Bàn đang có thao tác mở lượt khác, vui lòng thử lại.',
+        );
+      }
+
+      // TC-03: Re-check menu availability before committing (keep locked unitPriceVnd per QD-05).
+      const menuIds = stored.request.items.map((item) => item.menuItemId);
+      const menuMap = await this.repository.getMenuItemsByIds(menuIds);
+      const unavailableItems: Array<{ menuItemId: string; name: string }> = [];
+
+      for (const pendingItem of stored.request.items) {
+        const currentMenu = menuMap.get(pendingItem.menuItemId);
+        if (!currentMenu || !currentMenu.available) {
+          unavailableItems.push({
+            menuItemId: pendingItem.menuItemId,
+            name: pendingItem.name,
+          });
+        }
+      }
+
+      if (unavailableItems.length > 0) {
+        throw new ServiceError(
+          409,
+          'MENU_ITEM_UNAVAILABLE',
+          'Một số món trong yêu cầu đã hết hoặc ngừng bán, không thể duyệt.',
+          { unavailableItems },
+        );
+      }
+
+      const itemsToCommit: CreateOrderItemRecordInput[] = stored.request.items.map((item) => ({
+        menuItemId: item.menuItemId,
+        name: item.name,
+        quantity: item.quantity,
+        unitPriceVnd: item.unitPriceVnd, // Locked price from submission (QD-05)
+        note: item.note,
+      }));
+
+      // PostgreSQL transaction: if this throws, Redis pending data is NOT deleted and NO event is emitted (TC-19).
+      const committed = await this.repository.runInTransaction(async (tx) => {
+        const table = await tx.findTableById(stored.request.tableId);
+        if (!table) {
+          throw new ServiceError(404, 'INVALID_QR', 'Không tìm thấy bàn.');
+        }
+        if (table.operationalStatus !== 'ACTIVE') {
+          throw new ServiceError(403, 'TABLE_INACTIVE', 'Bàn đã ngừng phục vụ.');
+        }
+
+        let session = await tx.findOpenSessionByTableId(table.id);
+        let order: OrderDto;
+
+        if (!session) {
+          session = await tx.createSession({
+            tableId: table.id,
+            openedByStaffId: staff.id,
+          });
+          order = await tx.createOrder({
+            sessionId: session.id,
+            tableId: table.id,
+            tableCode: table.code,
+            items: itemsToCommit,
+          });
+        } else {
+          // TC-05: Second guest at same table merges into the existing open order.
+          const existingOrder = await tx.findOrderBySessionId(session.id);
+          if (!existingOrder) {
+            order = await tx.createOrder({
+              sessionId: session.id,
+              tableId: table.id,
+              tableCode: table.code,
+              items: itemsToCommit,
+            });
+          } else {
+            if (existingOrder.status !== 'OPEN') {
+              throw new ServiceError(
+                409,
+                'ORDER_LOCKED_FOR_PAYMENT',
+                'Đơn hiện tại của bàn đang chờ thanh toán, không thể gộp thêm món.',
+              );
+            }
+            order = await tx.addOrderItems(existingOrder.id, itemsToCommit);
+          }
+        }
+
+        const access = await tx.createSessionAccess(session.id);
+        return { session, order, sessionToken: access.token };
+      });
+
+      // ONLY after PostgreSQL commit succeeds: remove Redis pending entry & emit events (QD-12, TC-19).
+      await this.pendingStore.deletePendingRequest(stored.request.id, stored.request.tableId);
+
+      const response: ApproveOrderResponse = {
+        session: committed.session,
+        order: committed.order,
+        sessionToken: committed.sessionToken,
+      };
+
+      if (idemKey) {
+        await this.pendingStore.saveIdempotencyRecord('approve-order', idemKey, {
+          statusCode: 200,
+          body: response,
+          createdAt: new Date(this.now()).toISOString(),
+        });
+      }
+
+      this.publisher.emitOrderConfirmed({
+        session: committed.session,
+        order: committed.order,
+        pendingRequestId: stored.request.id,
+      });
+      this.publisher.emitOrderUpdated({
+        order: committed.order,
+        reason: 'ORDER_APPROVED',
+        notifyKds: false,
+      });
+
+      return response;
+    } finally {
+      if (tableLockKey && tableLockToken) {
+        await this.pendingStore.releaseLock(tableLockKey, tableLockToken);
+      }
+      await this.pendingStore.releaseLock(approveLockKey, approveLockToken);
+    }
+  }
+
+  /**
+   * CN-03 / QD-05 / QD-06 / QD-10 / TC-02 / TC-04 / TC-09 / TC-11:
+   * Add new items directly into an OPEN order using current menu prices (separate lines).
+   */
+  public async addItemsToOrder(
+    orderId: string,
+    body: AddOrderItemsBody,
+    options: { sessionToken?: string; idempotencyKey?: string } = {},
+  ): Promise<OrderDto> {
+    const idemKey = options.idempotencyKey?.trim();
+    if (idemKey) {
+      const cached = await this.pendingStore.getIdempotencyRecord('add-order-items', idemKey);
+      if (cached) {
+        return cached.body as OrderDto;
+      }
+    }
+
+    const validatedInputs = this.validateOrderItemInputs(body.items);
+
+    const existingOrder = await this.repository.findOrderById(orderId);
+    if (!existingOrder) {
+      throw new ServiceError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng.');
+    }
+
+    if (!options.sessionToken) {
+      throw new ServiceError(
+        403,
+        'SESSION_ACCESS_DENIED',
+        'Thiếu mã phiên lượt phục vụ hợp lệ để gọi thêm món.',
+      );
+    }
+
+    const access = await this.repository.findSessionAccessByToken(options.sessionToken);
+    if (!access || access.sessionId !== existingOrder.sessionId) {
+      throw new ServiceError(
+        403,
+        'SESSION_ACCESS_DENIED',
+        'Phiên truy cập không thuộc lượt phục vụ của đơn hàng này.',
+      );
+    }
+
+    const session = await this.repository.findSessionById(existingOrder.sessionId);
+    if (!session || session.status !== 'OPEN') {
+      throw new ServiceError(409, 'SESSION_CLOSED', 'Lượt phục vụ đã kết thúc.');
+    }
+
+    if (existingOrder.status !== 'OPEN') {
+      throw new ServiceError(
+        409,
+        'ORDER_LOCKED_FOR_PAYMENT',
+        'Đơn đang chờ thanh toán hoặc đã kết thúc, không thể gọi thêm món.',
+      );
+    }
+
+    const resolvedItems = await this.resolveAndValidateMenuItems(validatedInputs, true);
+
+    const updatedOrder = await this.repository.runInTransaction(async (tx) => {
+      const latestOrder = await tx.findOrderById(orderId);
+      if (!latestOrder) {
+        throw new ServiceError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng.');
+      }
+      if (latestOrder.status !== 'OPEN') {
+        throw new ServiceError(
+          409,
+          'ORDER_LOCKED_FOR_PAYMENT',
+          'Đơn đang chờ thanh toán hoặc đã kết thúc, không thể gọi thêm món.',
+        );
+      }
+
+      return tx.addOrderItems(orderId, resolvedItems);
+    });
+
+    if (idemKey) {
+      await this.pendingStore.saveIdempotencyRecord('add-order-items', idemKey, {
+        statusCode: 201,
+        body: updatedOrder,
+        createdAt: new Date(this.now()).toISOString(),
+      });
+    }
+
+    this.publisher.emitOrderUpdated({
+      order: updatedOrder,
+      reason: 'ITEMS_ADDED',
+      notifyKds: true,
+    });
+
+    return updatedOrder;
+  }
+
+  /**
+   * CN-05 / QD-05 / QD-07 / QD-08 / TC-07 / TC-08 / TC-09:
+   * Edit quantity/note (only when CONFIRMED) or cancel item (when CONFIRMED or UNAVAILABLE).
+   */
+  public async updateOrderItem(
+    orderId: string,
+    itemId: string,
+    body: UpdateOrderItemBody,
+    actor: { sessionToken?: string; staff?: StaffUserContext },
+  ): Promise<UpdateOrderItemResponse> {
+    const found = await this.repository.findOrderItemById(itemId);
+    if (!found || found.order.id !== orderId) {
+      throw new ServiceError(404, 'ORDER_ITEM_NOT_FOUND', 'Không tìm thấy dòng món trong đơn hàng.');
+    }
+
+    let actorType: 'CUSTOMER' | 'STAFF';
+    let actorId: string;
+
+    if (actor.staff) {
+      if (actor.staff.role !== 'SERVER') {
+        throw new ServiceError(
+          403,
+          'FORBIDDEN',
+          'Chỉ khách thuộc lượt hoặc nhân viên phục vụ mới được điều chỉnh/hủy dòng món.',
+        );
+      }
+      actorType = 'STAFF';
+      actorId = actor.staff.id;
+    } else if (actor.sessionToken) {
+      const access = await this.repository.findSessionAccessByToken(actor.sessionToken);
+      if (!access || access.sessionId !== found.order.sessionId) {
+        throw new ServiceError(
+          403,
+          'SESSION_ACCESS_DENIED',
+          'Không có quyền điều chỉnh món của lượt phục vụ này.',
+        );
+      }
+      actorType = 'CUSTOMER';
+      actorId = access.id;
+    } else {
+      throw new ServiceError(401, 'UNAUTHORIZED', 'Thiếu thông tin xác thực để chỉnh sửa món.');
+    }
+
+    if (found.order.status !== 'OPEN') {
+      throw new ServiceError(
+        409,
+        'ORDER_LOCKED_FOR_PAYMENT',
+        'Đơn đang chờ thanh toán hoặc đã kết thúc, không thể sửa hoặc hủy món.',
+      );
+    }
+
+    if (body.cancel === true) {
+      const committed = await this.repository.runInTransaction(async (tx) => {
+        const latestOrder = await tx.findOrderById(orderId);
+        if (!latestOrder || latestOrder.status !== 'OPEN') {
+          throw new ServiceError(
+            409,
+            'ORDER_LOCKED_FOR_PAYMENT',
+            'Đơn đang chờ thanh toán hoặc đã kết thúc.',
+          );
+        }
+
+        const updated = await tx.updateOrderItem(
+          itemId,
+          { status: 'CANCELLED' },
+          ['CONFIRMED', 'UNAVAILABLE'],
+        );
+
+        const auditLog = await tx.createAuditLog({
+          orderItemId: itemId,
+          actorType,
+          actorId,
+          action: 'CANCEL',
+          reason: body.reason?.trim() || 'Khách xác nhận hủy món',
+          previousQuantity: found.item.quantity,
+          newQuantity: found.item.quantity,
+        });
+
+        return { ...updated, auditLog };
+      });
+
+      this.publisher.emitItemUpdated({
+        orderId: committed.order.id,
+        sessionId: committed.order.sessionId,
+        tableId: committed.order.tableId,
+        item: committed.item,
+        notifyKds: true,
+      });
+      this.publisher.emitOrderUpdated({
+        order: committed.order,
+        reason: 'ITEM_CANCELLED',
+        notifyKds: false,
+      });
+
+      return committed;
+    }
+
+    if (body.quantity === undefined && body.note === undefined) {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Cần cung cấp số lượng mới, ghi chú mới hoặc yêu cầu hủy món.',
+      );
+    }
+
+    if (body.quantity !== undefined) {
+      if (!Number.isInteger(body.quantity) || body.quantity <= 0) {
+        throw new ServiceError(400, 'VALIDATION_ERROR', 'Số lượng món phải là số nguyên dương.');
+      }
+
+      // QD-05: Increasing quantity must re-check menu availability while keeping locked unitPriceVnd.
+      if (body.quantity > found.item.quantity) {
+        const menuMap = await this.repository.getMenuItemsByIds([found.item.menuItemId]);
+        const menuItem = menuMap.get(found.item.menuItemId);
+        if (!menuItem || !menuItem.available) {
+          throw new ServiceError(
+            409,
+            'MENU_ITEM_UNAVAILABLE',
+            `Món "${found.item.name}" hiện đã hết hoặc ngừng bán, không thể tăng số lượng.`,
+          );
+        }
+      }
+    }
+
+    const committed = await this.repository.runInTransaction(async (tx) => {
+      const latestOrder = await tx.findOrderById(orderId);
+      if (!latestOrder || latestOrder.status !== 'OPEN') {
+        throw new ServiceError(
+          409,
+          'ORDER_LOCKED_FOR_PAYMENT',
+          'Đơn đang chờ thanh toán hoặc đã kết thúc.',
+        );
+      }
+
+      const patch: { quantity?: number; note?: string } = {};
+      if (body.quantity !== undefined) patch.quantity = body.quantity;
+      if (body.note !== undefined) patch.note = body.note.trim();
+
+      const updated = await tx.updateOrderItem(itemId, patch, ['CONFIRMED']);
+      const auditLog = await tx.createAuditLog({
+        orderItemId: itemId,
+        actorType,
+        actorId,
+        action: body.quantity !== undefined ? 'UPDATE_QUANTITY' : 'UPDATE_NOTE',
+        reason: body.reason?.trim() || null,
+        previousQuantity: found.item.quantity,
+        newQuantity: updated.item.quantity,
+        previousNote: found.item.note,
+        newNote: updated.item.note,
+      });
+
+      return { ...updated, auditLog };
+    });
+
+    this.publisher.emitItemUpdated({
+      orderId: committed.order.id,
+      sessionId: committed.order.sessionId,
+      tableId: committed.order.tableId,
+      item: committed.item,
+      notifyKds: true,
+    });
+    this.publisher.emitOrderUpdated({
+      order: committed.order,
+      reason: 'ITEM_UPDATED',
+      notifyKds: false,
+    });
+
+    return committed;
+  }
+
+  /**
+   * CN-06 / QD-02 / QD-06 / TC-06:
+   * BARISTA advances item one-way: CONFIRMED -> PREPARING -> READY.
+   */
+  public async updateItemKdsStatus(
+    itemId: string,
+    nextStatus: KdsNextItemStatus,
+    staff: StaffUserContext,
+  ): Promise<OrderItemActionResponse> {
+    if (staff.role !== 'BARISTA') {
+      throw new ServiceError(
+        403,
+        'FORBIDDEN',
+        'Chỉ nhân viên pha chế mới được cập nhật tiến độ pha chế.',
+      );
+    }
+
+    if (nextStatus !== 'PREPARING' && nextStatus !== 'READY') {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Trạng thái KDS hợp lệ chỉ gồm PREPARING hoặc READY.',
+      );
+    }
+
+    const expectedFrom = nextStatus === 'PREPARING' ? (['CONFIRMED'] as const) : (['PREPARING'] as const);
+
+    const committed = await this.repository.runInTransaction(async (tx) => {
+      const updated = await tx.updateOrderItem(
+        itemId,
+        { status: nextStatus },
+        [...expectedFrom],
+      );
+
+      await tx.createAuditLog({
+        orderItemId: itemId,
+        actorType: 'STAFF',
+        actorId: staff.id,
+        action: nextStatus === 'PREPARING' ? 'MARK_PREPARING' : 'MARK_READY',
+      });
+
+      return updated;
+    });
+
+    this.publisher.emitItemUpdated({
+      orderId: committed.order.id,
+      sessionId: committed.order.sessionId,
+      tableId: committed.order.tableId,
+      item: committed.item,
+      notifyKds: true,
+    });
+    this.publisher.emitOrderUpdated({
+      order: committed.order,
+      reason: `ITEM_${nextStatus}`,
+      notifyKds: false,
+    });
+
+    return committed;
+  }
+
+  /**
+   * CN-07 / QD-02 / QD-08 / TC-08:
+   * BARISTA marks CONFIRMED or PREPARING item as UNAVAILABLE with mandatory non-empty reason.
+   */
+  public async markItemUnavailable(
+    itemId: string,
+    reason: string,
+    staff: StaffUserContext,
+  ): Promise<OrderItemActionResponse> {
+    if (staff.role !== 'BARISTA') {
+      throw new ServiceError(
+        403,
+        'FORBIDDEN',
+        'Chỉ nhân viên pha chế mới được báo món không thể phục vụ.',
+      );
+    }
+
+    const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+    if (!trimmedReason) {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Bắt buộc nhập lý do khi báo món không thể phục vụ.',
+      );
+    }
+
+    const committed = await this.repository.runInTransaction(async (tx) => {
+      const updated = await tx.updateOrderItem(
+        itemId,
+        { status: 'UNAVAILABLE', unavailableReason: trimmedReason },
+        ['CONFIRMED', 'PREPARING'],
+      );
+
+      await tx.createAuditLog({
+        orderItemId: itemId,
+        actorType: 'STAFF',
+        actorId: staff.id,
+        action: 'MARK_UNAVAILABLE',
+        reason: trimmedReason,
+      });
+
+      return updated;
+    });
+
+    this.publisher.emitItemUpdated({
+      orderId: committed.order.id,
+      sessionId: committed.order.sessionId,
+      tableId: committed.order.tableId,
+      item: committed.item,
+      notifyKds: true,
+    });
+    this.publisher.emitOrderUpdated({
+      order: committed.order,
+      reason: 'ITEM_UNAVAILABLE',
+      notifyKds: false,
+    });
+
+    return committed;
+  }
+
+  /**
+   * CN-08 / QD-02 / QD-06 / TC-06 / TC-17:
+   * SERVER confirms delivery (READY -> SERVED). Atomic transition prevents duplicate serve.
+   */
+  public async markItemServed(
+    itemId: string,
+    staff: StaffUserContext,
+  ): Promise<OrderItemActionResponse> {
+    if (staff.role !== 'SERVER') {
+      throw new ServiceError(
+        403,
+        'FORBIDDEN',
+        'Chỉ nhân viên phục vụ mới được xác nhận đã giao món.',
+      );
+    }
+
+    const committed = await this.repository.runInTransaction(async (tx) => {
+      const updated = await tx.updateOrderItem(itemId, { status: 'SERVED' }, ['READY']);
+      await tx.createAuditLog({
+        orderItemId: itemId,
+        actorType: 'STAFF',
+        actorId: staff.id,
+        action: 'MARK_SERVED',
+      });
+      return updated;
+    });
+
+    this.publisher.emitItemUpdated({
+      orderId: committed.order.id,
+      sessionId: committed.order.sessionId,
+      tableId: committed.order.tableId,
+      item: committed.item,
+      notifyKds: false,
+    });
+    this.publisher.emitOrderUpdated({
+      order: committed.order,
+      reason: 'ITEM_SERVED',
+      notifyKds: false,
+    });
+
+    return committed;
+  }
+
+  /**
+   * CN-12 / QD-10 / TC-12:
+   * Close an OPEN session without payment ONLY when there are no billable items
+   * (empty order or all items CANCELLED) and no recorded payment.
+   */
+  public async closeEmptySession(
+    sessionId: string,
+    staff: StaffUserContext,
+  ): Promise<CloseEmptySessionResponse> {
+    if (staff.role !== 'SERVER') {
+      throw new ServiceError(
+        403,
+        'FORBIDDEN',
+        'Chỉ nhân viên phục vụ mới được đóng lượt phục vụ.',
+      );
+    }
+
+    const committed = await this.repository.runInTransaction(async (tx) => {
+      const session = await tx.findSessionById(sessionId);
+      if (!session) {
+        throw new ServiceError(404, 'SESSION_NOT_FOUND', 'Không tìm thấy lượt phục vụ.');
+      }
+      if (session.status !== 'OPEN') {
+        throw new ServiceError(409, 'SESSION_CLOSED', 'Lượt phục vụ đã được đóng trước đó.');
+      }
+
+      let order = await tx.findOrderBySessionId(session.id);
+      if (order) {
+        const hasActiveOrBillableItems = order.items.some((item) => item.status !== 'CANCELLED');
+        if (hasActiveOrBillableItems || order.paidVnd > 0) {
+          throw new ServiceError(
+            409,
+            'SESSION_HAS_BILLABLE_ITEMS',
+            'Lượt phục vụ vẫn còn món hợp lệ hoặc đã phát sinh thanh toán, không thể đóng không thu tiền.',
+          );
+        }
+
+        order = await tx.updateOrderStatus(order.id, 'CANCELLED');
+      }
+
+      const closedSession = await tx.closeSession({
+        sessionId: session.id,
+        closedByStaffId: staff.id,
+        closeReason: 'EMPTY_OR_ALL_CANCELLED',
+      });
+
+      const table = await tx.findTableById(session.tableId);
+      if (!table) {
+        throw new ServiceError(404, 'INVALID_QR', 'Không tìm thấy bàn.');
+      }
+
+      return { session: closedSession, order, table };
+    });
+
+    this.publisher.emitSessionClosed({
+      session: committed.session,
+      table: committed.table,
+    });
+
+    return committed;
+  }
+
+  public async getPosOverview(staff: StaffUserContext): Promise<PosOverviewResponse> {
+    if (staff.role !== 'SERVER') {
+      throw new ServiceError(403, 'FORBIDDEN', 'Chỉ nhân viên phục vụ mới được xem màn hình POS.');
+    }
+
+    const [tables, pendingRecords, openOrders] = await Promise.all([
+      this.repository.listTables(),
+      this.pendingStore.listPendingRequests(),
+      this.repository.listOpenOrders(),
+    ]);
+
+    return {
+      tables,
+      pendingRequests: pendingRecords.map((r) => r.request),
+      openOrders,
+    };
+  }
+
+  /**
+   * KDS queue strictly reads committed PostgreSQL orders (CONFIRMED / PREPARING / READY).
+   * Pending requests in Redis NEVER appear here (TC-02, TC-19).
+   */
+  public async getKdsQueue(staff: StaffUserContext): Promise<KdsQueueResponse> {
+    if (staff.role !== 'BARISTA') {
+      throw new ServiceError(403, 'FORBIDDEN', 'Chỉ nhân viên pha chế mới được xem hàng đợi KDS.');
+    }
+
+    const openOrders = await this.repository.listOpenOrders();
+    const queue: KdsQueueItemDto[] = [];
+    const ready: KdsQueueItemDto[] = [];
+
+    for (const order of openOrders) {
+      for (const item of order.items) {
+        const dto: KdsQueueItemDto = {
+          item,
+          orderId: order.id,
+          sessionId: order.sessionId,
+          tableId: order.tableId,
+          tableCode: order.tableCode,
+          orderCreatedAt: order.createdAt,
+        };
+        if (item.status === 'CONFIRMED' || item.status === 'PREPARING') {
+          queue.push(dto);
+        } else if (item.status === 'READY') {
+          ready.push(dto);
+        }
+      }
+    }
+
+    return { queue, ready };
+  }
+
+  private validateOrderItemInputs(items: OrderItemInput[] | undefined): OrderItemInput[] {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Danh sách món đặt phải có ít nhất một món.',
+      );
+    }
+
+    for (const item of items) {
+      if (!item || typeof item.menuItemId !== 'string' || !item.menuItemId.trim()) {
+        throw new ServiceError(400, 'VALIDATION_ERROR', 'Mã món không hợp lệ.');
+      }
+      if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+        throw new ServiceError(400, 'VALIDATION_ERROR', 'Số lượng món phải là số nguyên dương.');
+      }
+      if (
+        item.expectedPriceVnd !== undefined &&
+        (!Number.isInteger(item.expectedPriceVnd) || item.expectedPriceVnd <= 0)
+      ) {
+        throw new ServiceError(400, 'VALIDATION_ERROR', 'Đơn giá hiển thị không hợp lệ.');
+      }
+    }
+
+    return items;
+  }
+
+  private async resolveAndValidateMenuItems(
+    inputs: OrderItemInput[],
+    checkPriceMismatch: boolean,
+  ): Promise<CreateOrderItemRecordInput[]> {
+    const menuMap = await this.repository.getMenuItemsByIds(inputs.map((i) => i.menuItemId));
+    const unavailableItems: Array<{ menuItemId: string; name?: string }> = [];
+    const priceChanges: Array<{
+      menuItemId: string;
+      name: string;
+      expectedPriceVnd: number;
+      currentPriceVnd: number;
+    }> = [];
+
+    const resolved: CreateOrderItemRecordInput[] = [];
+
+    for (const input of inputs) {
+      const menuItem = menuMap.get(input.menuItemId);
+      if (!menuItem || !menuItem.available) {
+        unavailableItems.push({ menuItemId: input.menuItemId, name: menuItem?.name });
+        continue;
+      }
+
+      if (
+        checkPriceMismatch &&
+        input.expectedPriceVnd !== undefined &&
+        input.expectedPriceVnd !== menuItem.priceVnd
+      ) {
+        priceChanges.push({
+          menuItemId: menuItem.id,
+          name: menuItem.name,
+          expectedPriceVnd: input.expectedPriceVnd,
+          currentPriceVnd: menuItem.priceVnd,
+        });
+        continue;
+      }
+
+      resolved.push({
+        menuItemId: menuItem.id,
+        name: menuItem.name,
+        quantity: input.quantity,
+        unitPriceVnd: menuItem.priceVnd,
+        note: typeof input.note === 'string' ? input.note.trim() : '',
+      });
+    }
+
+    if (unavailableItems.length > 0) {
+      throw new ServiceError(
+        409,
+        'MENU_ITEM_UNAVAILABLE',
+        'Một số món đã hết hoặc ngừng phục vụ. Vui lòng điều chỉnh lại danh sách món.',
+        { unavailableItems },
+      );
+    }
+
+    if (priceChanges.length > 0) {
+      throw new ServiceError(
+        409,
+        'PRICE_CHANGED',
+        'Đơn giá một số món đã thay đổi. Vui lòng kiểm tra và xác nhận lại trước khi gửi.',
+        { priceChanges },
+      );
+    }
+
+    return resolved;
+  }
+}
