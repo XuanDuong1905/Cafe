@@ -1,38 +1,83 @@
-import { Menu } from './areas/customer/Menu';
+import { useEffect, useState } from 'react';
 
-const areas = [
-  { path: '/menu', title: 'Thực đơn' },
-  { path: '/pos', title: 'Phục vụ' },
-  { path: '/kds', title: 'Pha chế' },
-  { path: '/admin', title: 'Quản lý' },
+import { Admin } from './areas/admin/Admin';
+import { Menu } from './areas/customer/Menu';
+import { KDS } from './areas/kds/KDS';
+import { POS } from './areas/pos/POS';
+
+type AreaPath = '/menu' | '/pos' | '/kds' | '/admin';
+
+interface AreaItem {
+  path: AreaPath;
+  label: string;
+}
+
+const AREAS: AreaItem[] = [
+  { path: '/menu', label: 'Khách hàng' },
+  { path: '/pos', label: 'Phục vụ POS' },
+  { path: '/kds', label: 'Pha chế KDS' },
+  { path: '/admin', label: 'Quản lý' },
 ];
 
+function normalizePath(pathname: string): AreaPath {
+  const cleaned = pathname.replace(/\/$/, '') || '/menu';
+  const match = AREAS.find((a) => a.path === cleaned);
+  return match ? match.path : '/menu';
+}
+
 export function App() {
-  const currentPath = window.location.pathname.replace(/\/$/, '') || '/menu';
-  const area = areas.find(({ path }) => path === currentPath);
+  const [currentPath, setCurrentPath] = useState<AreaPath>(() => normalizePath(window.location.pathname));
+
+  useEffect(() => {
+    const onPopState = () => setCurrentPath(normalizePath(window.location.pathname));
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigate = (path: AreaPath) => {
+    window.history.pushState({}, '', path);
+    setCurrentPath(path);
+  };
 
   return (
-    <main className="min-h-screen bg-stone-100 px-5 py-10 text-stone-950">
-      <div className="mx-auto max-w-3xl">
-        <h1 className="mb-6 text-3xl font-semibold tracking-tight">Quản lý quán cà phê</h1>
-        <nav aria-label="Khu vực" className="mb-8 flex flex-wrap gap-2">
-          {areas.map(({ path, title }) => (
-            <a
-              key={path}
-              href={path}
-              aria-current={currentPath === path ? 'page' : undefined}
-              className="rounded-lg border border-stone-300 px-4 py-2 aria-[current=page]:border-amber-950 aria-[current=page]:bg-amber-950 aria-[current=page]:text-white"
+    <div className="app-root">
+      <header className="topbar">
+        <a
+          className="brand"
+          href="/menu"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('/menu');
+          }}
+        >
+          <span>G18 COFFEE</span>
+        </a>
+
+        <nav className="nav-tabs" aria-label="Khu vực làm việc">
+          {AREAS.map((area) => (
+            <button
+              key={area.path}
+              type="button"
+              className={`nav-tab${currentPath === area.path ? ' active' : ''}`}
+              onClick={() => navigate(area.path)}
             >
-              {title}
-            </a>
+              {area.label}
+            </button>
           ))}
         </nav>
-        <section className="rounded-2xl border border-stone-200 bg-white p-6">
-          <h2 className="mb-4 text-xl font-semibold">{area?.title ?? 'Không tìm thấy trang'}</h2>
-          {currentPath === '/menu' && <Menu />}
-          {area && currentPath !== '/menu' && <p>Khu vực này đang được phát triển.</p>}
-        </section>
-      </div>
-    </main>
+      </header>
+
+      <main className="workspace">
+        {currentPath === '/admin' ? (
+          <Admin />
+        ) : (
+          <div className="page-wrap">
+            {currentPath === '/menu' && <Menu />}
+            {currentPath === '/pos' && <POS />}
+            {currentPath === '/kds' && <KDS />}
+          </div>
+        )}
+      </main>
+    </div>
   );
 }
