@@ -76,6 +76,7 @@ npm test -w @cafe/api
 | `apps/api/prisma/` | Prisma schema, migration và seed dữ liệu mẫu. |
 | `packages/contracts/` | Kiểu TypeScript dùng chung (DTO, trạng thái, mã lỗi, sự kiện Socket.IO). |
 | `docs/pa03/BAO-CAO-PA03.md` | Báo cáo tổng hợp PA03 của nhóm. |
+| `docs/PHAN-CONG-HOAN-THIEN-APP.md` | Phân công chi tiết & hướng dẫn làm việc độc lập để hoàn thiện ứng dụng. |
 
 | Thành viên | Khu vực phụ trách chính |
 | --- | --- |
