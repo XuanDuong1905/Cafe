@@ -7,10 +7,251 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum StaffRole {
+  MANAGER
+  SERVER
+  BARISTA
+}
+
+enum MenuItemStatus {
+  CON_MON
+  TAM_HET
+  NGUNG_BAN
+}
+
+enum TableOperationalStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum TableStatus {
+  EMPTY
+  OCCUPIED
+  PAYMENT_PENDING
+}
+
+enum SessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum SessionCloseReason {
+  PAID_IN_FULL
+  EMPTY_OR_ALL_CANCELLED
+}
+
+enum OrderStatus {
+  OPEN
+  PAYMENT_PENDING
+  PAID
+  CANCELLED
+}
+
+enum ItemStatus {
+  CONFIRMED
+  PREPARING
+  READY
+  SERVED
+  UNAVAILABLE
+  CANCELLED
+}
+
+enum ActorType {
+  CUSTOMER
+  STAFF
+}
+
+enum OrderItemAuditAction {
+  UPDATE_QUANTITY
+  UPDATE_NOTE
+  CANCEL
+  MARK_UNAVAILABLE
+  MARK_PREPARING
+  MARK_READY
+  MARK_SERVED
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+}
+
+model Category {
+  id        String     @id @default(cuid())
+  code      String     @unique
+  name      String     @unique
+  sortOrder Int        @default(0)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @default(now()) @updatedAt
+  menuItems MenuItem[]
+}
+
 model MenuItem {
-  id        String  @id @default(cuid())
-  code      String  @unique
-  name      String
-  priceVnd  Int
-  available Boolean @default(true)
+  id          String         @id @default(cuid())
+  code        String         @unique
+  name        String
+  description String         @default("")
+  priceVnd    Int
+  available   Boolean        @default(true)
+  status      MenuItemStatus @default(CON_MON)
+  categoryId  String
+  category    Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @default(now()) @updatedAt
+  orderItems  OrderItem[]
+
+  @@index([categoryId, status])
+}
+
+model Table {
+  id                String                 @id @default(cuid())
+  code              String                 @unique
+  name              String
+  area              String                 @default("Tầng trệt")
+  qrCode            String                 @unique
+  operationalStatus TableOperationalStatus @default(ACTIVE)
+  status            TableStatus            @default(EMPTY)
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @default(now()) @updatedAt
+  sessions          ServiceSession[]
+  orders            Order[]
+}
+
+model ServiceSession {
+  id              String              @id @default(cuid())
+  tableId         String
+  table           Table               @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  status          SessionStatus       @default(OPEN)
+  openedByStaffId String
+  openedAt        DateTime            @default(now())
+  closedByStaffId String?
+  closedAt        DateTime?
+  closeReason     SessionCloseReason?
+  accesses        SessionAccess[]
+  order           Order?
+
+  @@index([tableId, status])
+}
+
+model SessionAccess {
+  id        String         @id @default(cuid())
+  sessionId String
+  session   ServiceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  token     String         @unique
+  createdAt DateTime       @default(now())
+  revokedAt DateTime?
+
+  @@index([sessionId])
+}
+
+model Order {
+  id        String         @id @default(cuid())
+  sessionId String         @unique
+  session   ServiceSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  tableId   String
+  table     Table          @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  tableCode String
+  status    OrderStatus    @default(OPEN)
+  paidAt    DateTime?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @default(now()) @updatedAt
+  items     OrderItem[]
+  invoices  Invoice[]
+
+  @@index([tableId, status])
+  @@index([createdAt])
+  @@index([status, paidAt])
+}
+
+model OrderItem {
+  id                String              @id @default(cuid())
+  orderId           String
+  order             Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  menuItemId        String
+  menuItem          MenuItem            @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  name              String
+  quantity          Int
+  paidQuantity      Int                 @default(0)
+  unitPriceVnd      Int
+  note              String              @default("")
+  status            ItemStatus          @default(CONFIRMED)
+  unavailableReason String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @default(now()) @updatedAt
+  auditLogs         OrderItemAuditLog[]
+  allocations       InvoiceAllocation[]
+
+  @@index([orderId, status])
+  @@index([status, createdAt])
+}
+
+model OrderItemAuditLog {
+  id               String               @id @default(cuid())
+  orderItemId      String
+  orderItem        OrderItem            @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  actorType        ActorType
+  actorId          String
+  action           OrderItemAuditAction
+  reason           String?
+  previousQuantity Int?
+  newQuantity      Int?
+  previousNote     String?
+  newNote          String?
+  createdAt        DateTime             @default(now())
+
+  @@index([orderItemId, createdAt])
+}
+
+model Invoice {
+  id                 String              @id @default(cuid())
+  orderId            String
+  order              Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  idempotencyKey     String?             @unique
+  paymentMethod      PaymentMethod
+  totalVnd           Int
+  collectedByStaffId String
+  paidAt             DateTime            @default(now())
+  createdAt          DateTime            @default(now())
+  allocations        InvoiceAllocation[]
+
+  @@index([orderId, createdAt])
+  @@index([paidAt])
+}
+
+model InvoiceAllocation {
+  id           String    @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  orderItemId  String
+  orderItem    OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  quantity     Int
+  unitPriceVnd Int
+  lineTotalVnd Int
+
+  @@unique([invoiceId, orderItemId])
+  @@index([orderItemId])
+}
+
+model StaffAccount {
+  id           String         @id @default(cuid())
+  username     String         @unique
+  passwordHash String
+  fullName     String
+  role         StaffRole
+  isActive     Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @default(now()) @updatedAt
+  sessions     StaffSession[]
+}
+
+model StaffSession {
+  id        String       @id @default(cuid())
+  staffId   String
+  staff     StaffAccount @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  tokenHash String?      @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime     @default(now())
+
+  @@index([staffId, revokedAt])
 }
