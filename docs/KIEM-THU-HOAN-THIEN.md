@@ -7,9 +7,9 @@ Phạm vi: ghép `feat/tv2-db-billing-reports`, bổ sung xác thực, quản tr
 | Prisma generate | Qua |
 | TypeScript toàn workspace, gồm schema/seed | Qua |
 | Build contracts, API và frontend | Qua |
-| Bộ unit/router test service, billing, reports | 17/17 qua |
-| Kiểm thử tích hợp API và Socket.IO với PostgreSQL 16 + Redis thật | 3/3 qua |
-| Kiểm thử Chromium với frontend và backend thật | 3/3 qua |
+| Bộ unit/router test backend và API client | 36/36 qua |
+| Kiểm thử tích hợp API và Socket.IO với PostgreSQL 16 + Redis thật | 5/5 qua |
+| Kiểm thử Chromium với frontend và backend thật | 5/5 qua |
 
 ## Các tình huống đã chạy
 
@@ -26,6 +26,8 @@ Phạm vi: ghép `feat/tv2-db-billing-reports`, bổ sung xác thực, quản tr
 - Admin thêm/sửa món, xem doanh thu, tải QR PNG; kiểm tra màn hình khách ở chiều rộng 390px không tràn ngang và không có lỗi JavaScript trong luồng thanh toán.
 
 ## Chạy lại
+
+Sau audit đã bổ sung kiểm thử hồi quy cho 9 mục: mật khẩu không lưu trong intent khi lỗi mạng/500 và dọn khóa cũ; giữ key thanh toán khi đăng nhập lại cùng tài khoản; tạo key trên origin HTTP không có `randomUUID`; duyệt lại sau lỗi dọn Redis hoặc lỗi phát sự kiện; request dùng UUID đầy đủ và không ghi đè chủ sở hữu; phát hiện lỗi Redis trong Lua/MULTI; giữ mô tả món khi PATCH riêng giá/trạng thái; chặn đổi nội dung hóa đơn với key cũ; phân biệt lỗi hạ tầng với phiên hết hạn. Bản cache biên nhận duyệt dư trong Redis đã được loại bỏ.
 
 Xem [README](../README.md#kiểm-tra). Các lệnh `test:integration` và `test:e2e` tạo PostgreSQL tạm riêng trong `.test-data/`. Đợt kiểm tra này đặt `REDIS_TEST_BINARY` đến Redis Windows được giải nén cục bộ để chạy Redis thật; các executable và dữ liệu thử không được đưa vào Git. Khi không đặt biến đó, runner dùng pending store trong bộ nhớ.
 

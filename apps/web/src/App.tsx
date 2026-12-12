@@ -32,10 +32,10 @@ export function App() {
     if (getToken())
       void apiRequest<StaffDto>('/api/auth/me')
         .then(setStaff)
-        .catch(() => clearLogin())
+        .catch(() => {}) // apiRequest clears the session only for a confirmed 401.
         .finally(() => setChecking(false));
     const poll = window.setInterval(() => {
-      if (getToken()) void apiRequest('/api/auth/me').catch(() => clearLogin());
+      if (getToken()) void apiRequest('/api/auth/me').catch(() => {});
     }, 30_000);
     return () => {
       window.removeEventListener('cafe:auth', onAuth);

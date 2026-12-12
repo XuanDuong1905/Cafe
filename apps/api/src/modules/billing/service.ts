@@ -1,10 +1,9 @@
+import { createHash } from 'node:crypto';
 import type {
   CreateInvoiceBody,
   CreateInvoiceResponse,
   InvoiceAllocationInput,
-  InvoiceDto,
   OrderInvoicesResponse,
-  OrderStatus,
   PaymentMethod,
 } from '@cafe/contracts';
 
@@ -88,32 +87,6 @@ function normalizeAllocations(
   return normalized;
 }
 
-function allocationsMatch(
-  existing: InvoiceDto,
-  orderId: string,
-  paymentMethod: PaymentMethod,
-  requested: InvoiceAllocationInput[] | undefined,
-  existingOrderStatus: OrderStatus,
-): boolean {
-  if (
-    existing.orderId !== orderId ||
-    existing.paymentMethod !== paymentMethod
-  ) {
-    return false;
-  }
-  if (!requested) {
-    return existingOrderStatus === 'PAID';
-  }
-  if (existing.allocations.length !== requested.length) {
-    return false;
-  }
-
-  const map = new Map(
-    existing.allocations.map((a) => [a.orderItemId, a.quantity]),
-  );
-  return requested.every((req) => map.get(req.orderItemId) === req.quantity);
-}
-
 export class BillingService {
   private readonly pendingStore?: PendingRequestStore;
   private readonly repository: BillingRepository;
@@ -181,28 +154,34 @@ export class BillingService {
 
     const requestedAllocations = normalizeAllocations(body.allocations);
     const normalizedIdemKey = idempotencyKey?.trim() || undefined;
+    const requestFingerprint = createHash('sha256')
+      .update(
+        JSON.stringify({
+          orderId,
+          paymentMethod,
+          allocations: requestedAllocations
+            ? [...requestedAllocations].sort((a, b) =>
+                a.orderItemId.localeCompare(b.orderItemId),
+              )
+            : null,
+        }),
+      )
+      .digest('hex');
 
     const txOutcome = await this.repository.runInTransaction(async (tx) => {
       const context = await tx.getOrderContextForUpdate(orderId);
 
       if (normalizedIdemKey) {
-        const existingInvoice =
+        const existingRecord =
           await tx.findInvoiceByIdempotencyKey(normalizedIdemKey);
-        if (existingInvoice) {
-          const reloaded =
-            existingInvoice.orderId === orderId && context
-              ? context
-              : await tx.reloadOrderContext(existingInvoice.orderId);
-
-          if (
-            !allocationsMatch(
-              existingInvoice,
-              orderId,
-              paymentMethod,
-              requestedAllocations,
-              reloaded.order.status,
-            )
-          ) {
+        if (existingRecord) {
+          const {
+            requestFingerprint: originalFingerprint,
+            ...existingInvoice
+          } = existingRecord;
+          // Older invoices have no receipt. Reject an ambiguous retry instead of guessing
+          // the original request from the allocations or the order's current status.
+          if (originalFingerprint !== requestFingerprint) {
             throw new ServiceError(
               409,
               'IDEMPOTENCY_CONFLICT',
@@ -210,6 +189,8 @@ export class BillingService {
               { idempotencyKey: normalizedIdemKey },
             );
           }
+
+          const reloaded = context ?? (await tx.reloadOrderContext(orderId));
 
           return {
             isReplay: true,
@@ -360,6 +341,7 @@ export class BillingService {
       const nowIso = new Date(this.now()).toISOString();
 
       const invoice = await tx.createInvoiceWithAllocations({
+        requestFingerprint,
         orderId: order.id,
         idempotencyKey: normalizedIdemKey,
         paymentMethod,

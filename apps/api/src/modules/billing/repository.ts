@@ -20,6 +20,7 @@ export interface BillingOrderContext {
 }
 
 export interface CreateInvoiceRecordInput {
+  requestFingerprint: string;
   orderId: string;
   idempotencyKey?: string;
   paymentMethod: PaymentMethod;
@@ -36,7 +37,9 @@ export interface CreateInvoiceRecordInput {
 }
 
 export interface BillingTransaction {
-  findInvoiceByIdempotencyKey(key: string): Promise<InvoiceDto | null>;
+  findInvoiceByIdempotencyKey(
+    key: string,
+  ): Promise<(InvoiceDto & { requestFingerprint: string | null }) | null>;
   getOrderContextForUpdate(
     orderId: string,
   ): Promise<BillingOrderContext | null>;
@@ -97,13 +100,16 @@ interface InMemoryBillingState {
   orders: Map<string, OrderDto>;
   invoices: Map<string, InvoiceDto>;
   invoiceIdByIdempotencyKey: Map<string, string>;
+  requestFingerprintByIdempotencyKey: Map<string, string>;
 }
 
 export interface InMemoryBillingSeed {
   tables?: TableDto[];
   sessions?: ServiceSessionDto[];
   orders?: OrderDto[];
-  invoices?: Array<InvoiceDto & { idempotencyKey?: string }>;
+  invoices?: Array<
+    InvoiceDto & { idempotencyKey?: string; requestFingerprint?: string }
+  >;
 }
 
 function cloneState(state: InMemoryBillingState): InMemoryBillingState {
@@ -134,6 +140,9 @@ function cloneState(state: InMemoryBillingState): InMemoryBillingState {
       ]),
     ),
     invoiceIdByIdempotencyKey: new Map(state.invoiceIdByIdempotencyKey),
+    requestFingerprintByIdempotencyKey: new Map(
+      state.requestFingerprintByIdempotencyKey,
+    ),
   };
 }
 
@@ -155,13 +164,19 @@ export class InMemoryBillingRepository implements BillingRepository {
       ),
       invoices: new Map(),
       invoiceIdByIdempotencyKey: new Map(),
+      requestFingerprintByIdempotencyKey: new Map(),
     };
 
     for (const inv of seed.invoices ?? []) {
-      const { idempotencyKey, ...dto } = inv;
+      const { idempotencyKey, requestFingerprint, ...dto } = inv;
       this.state.invoices.set(dto.id, structuredClone(dto));
       if (idempotencyKey) {
         this.state.invoiceIdByIdempotencyKey.set(idempotencyKey, dto.id);
+        if (requestFingerprint)
+          this.state.requestFingerprintByIdempotencyKey.set(
+            idempotencyKey,
+            requestFingerprint,
+          );
       }
     }
   }
@@ -186,7 +201,13 @@ export class InMemoryBillingRepository implements BillingRepository {
         const id = draft.invoiceIdByIdempotencyKey.get(key);
         if (!id) return null;
         const found = draft.invoices.get(id);
-        return found ? structuredClone(found) : null;
+        return found
+          ? {
+              ...structuredClone(found),
+              requestFingerprint:
+                draft.requestFingerprintByIdempotencyKey.get(key) ?? null,
+            }
+          : null;
       },
 
       getOrderContextForUpdate: async (orderId) => {
@@ -230,6 +251,10 @@ export class InMemoryBillingRepository implements BillingRepository {
         draft.invoices.set(invoiceId, invoice);
         if (input.idempotencyKey) {
           draft.invoiceIdByIdempotencyKey.set(input.idempotencyKey, invoiceId);
+          draft.requestFingerprintByIdempotencyKey.set(
+            input.idempotencyKey,
+            input.requestFingerprint,
+          );
         }
 
         return structuredClone(invoice);

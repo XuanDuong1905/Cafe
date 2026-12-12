@@ -7,6 +7,14 @@ import type { ServiceRequest } from '../service/auth.js';
 import { ServiceError } from '../service/errors.js';
 import { verifyPassword } from './password.js';
 
+function unauthorized() {
+  return new ServiceError(
+    401,
+    'UNAUTHORIZED',
+    'Phiên đăng nhập đã hết hạn hoặc bị thu hồi.',
+  );
+}
+
 export class AuthService {
   private readonly secret: string;
   constructor(
@@ -69,40 +77,38 @@ export class AuthService {
     return { token, staff: this.dto(staff) };
   }
   async authenticate(token: string) {
+    let payload: string | jwt.JwtPayload;
     try {
-      const payload = jwt.verify(token, this.secret, {
+      payload = jwt.verify(token, this.secret, {
         algorithms: ['HS256'],
         issuer: 'g18-coffee',
         audience: 'g18-staff',
       });
-      if (typeof payload === 'string' || typeof payload.sessionId !== 'string')
-        throw new Error();
-      const session = await this.prisma.staffSession.findUnique({
-        where: { id: payload.sessionId },
-        include: { staff: true },
-      });
-      if (
-        !session ||
-        session.revokedAt ||
-        session.expiresAt.getTime() <= Date.now() ||
-        !session.staff.isActive ||
-        session.staffId !== payload.sub ||
-        session.staff.role !== payload.role ||
-        session.tokenHash !== createHash('sha256').update(token).digest('hex')
-      )
-        throw new Error();
-      return {
-        id: session.staffId,
-        role: session.staff.role,
-        sessionId: session.id,
-      };
-    } catch {
-      throw new ServiceError(
-        401,
-        'UNAUTHORIZED',
-        'Phiên đăng nhập đã hết hạn hoặc bị thu hồi.',
-      );
+    } catch (error) {
+      if (error instanceof jwt.JsonWebTokenError) throw unauthorized();
+      throw error;
     }
+    if (typeof payload === 'string' || typeof payload.sessionId !== 'string')
+      throw unauthorized();
+    const session = await this.prisma.staffSession.findUnique({
+      where: { id: payload.sessionId },
+      include: { staff: true },
+    });
+    if (
+      !session ||
+      session.revokedAt ||
+      session.expiresAt.getTime() <= Date.now() ||
+      !session.staff.isActive ||
+      session.staffId !== payload.sub ||
+      session.staff.role !== payload.role ||
+      session.tokenHash !== createHash('sha256').update(token).digest('hex')
+    )
+      throw unauthorized();
+    return {
+      id: session.staffId,
+      role: session.staff.role,
+      sessionId: session.id,
+    };
   }
   middleware(): RequestHandler {
     return (req, _res, next) => {

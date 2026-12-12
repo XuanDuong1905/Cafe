@@ -191,3 +191,139 @@ test('unavailable item reason reaches customer, cancellation unlocks empty-sessi
     await Promise.all(contexts.map((context) => context.close()));
   }
 });
+
+test('HTTP LAN-like origin can submit and cancel orders without randomUUID', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext();
+  // Serve the real application through an ordinary HTTP origin, not localhost's secure-context exception.
+  await context.route('http://cafe-http.test/**', async (route) => {
+    const url = new URL(route.request().url());
+    const response = await route.fetch({
+      url: `${baseURL}${url.pathname}${url.search}`,
+    });
+    await route.fulfill({ response });
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto('http://cafe-http.test/menu?qr=QR-B06');
+    expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
+    expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe(
+      'undefined',
+    );
+    await page.getByRole('button', { name: 'Thêm Bạc xỉu' }).click();
+    const sent = page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' && request.url().endsWith('/api/orders'),
+    );
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    expect((await sent).headers()['idempotency-key']).toMatch(/^[a-f0-9]{32}$/);
+    await expect(
+      page.getByRole('heading', { name: 'Đang chờ nhân viên duyệt' }),
+    ).toBeVisible();
+    await page
+      .getByRole('button', { name: 'Hủy yêu cầu', exact: true })
+      .click();
+    await expect(
+      page.getByRole('heading', { name: 'Đang chờ nhân viên duyệt' }),
+    ).not.toBeVisible();
+    await login(page, 'http://cafe-http.test/pos', 'server', 'Server@123');
+    await expect(
+      page.getByRole('heading', { name: 'Phục vụ · POS' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  } finally {
+    await context.close();
+  }
+});
+
+test('failed credential writes leave no stored passwords and temporary auth-check errors keep the session', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  try {
+    await page.goto('/pos');
+    await page.getByLabel('Tên đăng nhập').fill('server');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('Server@123');
+    await page.route('**/api/auth/login', (route) => route.abort('failed'));
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    expect(
+      await page.evaluate(() =>
+        Object.keys(sessionStorage).some((key) =>
+          key.startsWith('cafe:intent:'),
+        ),
+      ),
+    ).toBe(false);
+    await page.unroute('**/api/auth/login');
+    await page.route('**/api/auth/login', (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 'INTERNAL_ERROR',
+          message: 'Tạm gián đoạn',
+        }),
+      }),
+    );
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Tạm gián đoạn');
+    expect(
+      await page.evaluate(() =>
+        Object.keys(sessionStorage).some((key) =>
+          key.startsWith('cafe:intent:'),
+        ),
+      ),
+    ).toBe(false);
+    await page.unroute('**/api/auth/login');
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Phục vụ · POS' }),
+    ).toBeVisible();
+    await page.route('**/api/auth/me', (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 'INTERNAL_ERROR',
+          message: 'Tạm gián đoạn',
+        }),
+      }),
+    );
+    await page.reload();
+    await expect(
+      page.getByRole('heading', { name: 'Phục vụ · POS' }),
+    ).toBeVisible();
+    await page.unroute('**/api/auth/me');
+    await page.route('**/api/auth/me', (route) => route.abort('failed'));
+    await page.reload();
+    await expect(
+      page.getByRole('heading', { name: 'Phục vụ · POS' }),
+    ).toBeVisible();
+    await page.unroute('**/api/auth/me');
+    await page.route('**/api/auth/me', (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 'UNAUTHORIZED',
+          message: 'Phiên đã hết hạn',
+        }),
+      }),
+    );
+    await page.reload();
+    await expect(
+      page.getByRole('heading', { name: 'Đăng nhập nhân viên' }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => sessionStorage.getItem('cafe:staff-token') === null,
+      ),
+    ).toBe(true);
+  } finally {
+    await context.close();
+  }
+});

@@ -10,6 +10,7 @@ import type { ServiceEventPublisher } from '../modules/service/events.js';
 import type { PendingRequestStore } from '../modules/service/pending-store.js';
 import type { ServiceRepository } from '../modules/service/repository.js';
 import type { AuthService } from '../modules/auth/service.js';
+import { ServiceError } from '../modules/service/errors.js';
 
 export const SOCKET_ROOMS = {
   pos: () => 'room:pos',
@@ -55,7 +56,14 @@ export function createSocketGateway(
         socket.data.staff = staff;
         next();
       },
-      () => next(new Error('UNAUTHORIZED')),
+      (error: unknown) =>
+        next(
+          new Error(
+            error instanceof ServiceError && error.statusCode === 401
+              ? 'UNAUTHORIZED'
+              : 'AUTH_UNAVAILABLE',
+          ),
+        ),
     );
   });
 
@@ -63,9 +71,11 @@ export function createSocketGateway(
     const expiryCheck = setInterval(() => {
       const token = socket.handshake.auth?.token;
       if (socket.data.staff && options.auth && typeof token === 'string') {
-        void options.auth
-          .authenticate(token)
-          .catch(() => socket.disconnect(true));
+        void options.auth.authenticate(token).catch((error: unknown) => {
+          if (error instanceof ServiceError && error.statusCode === 401)
+            socket.disconnect(true);
+          else socket.conn.close(); // A transport close lets the client retry after an outage.
+        });
       }
     }, 15_000);
     expiryCheck.unref();

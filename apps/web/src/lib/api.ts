@@ -24,9 +24,31 @@ export function saveLogin(value: LoginResponse) {
   window.dispatchEvent(new Event('cafe:auth'));
 }
 export function clearLogin() {
+  clearCredentialIntents();
   sessionStorage.removeItem('cafe:staff-token');
   sessionStorage.removeItem('cafe:staff');
   window.dispatchEvent(new Event('cafe:auth'));
+}
+
+// Remove entries written by older clients that used credential request bodies as storage keys.
+function clearCredentialIntents() {
+  for (let index = sessionStorage.length - 1; index >= 0; index--) {
+    const key = sessionStorage.key(index);
+    if (
+      key?.startsWith('cafe:intent:/api/auth/') ||
+      key?.startsWith('cafe:intent:/api/admin/accounts')
+    )
+      sessionStorage.removeItem(key);
+  }
+}
+
+function createRequestKey() {
+  return (
+    crypto.randomUUID?.() ??
+    Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) =>
+      value.toString(16).padStart(2, '0'),
+    ).join('')
+  );
 }
 type ApiOptions = RequestInit & {
   customer?: boolean;
@@ -38,37 +60,38 @@ export async function apiRequest<T>(
   options: ApiOptions = {},
 ): Promise<T> {
   const { customer, sessionToken, pendingToken, ...init } = options;
+  clearCredentialIntents();
   const headers = new Headers(init.headers);
   headers.set('Content-Type', 'application/json');
   if (!customer && getToken())
     headers.set('Authorization', `Bearer ${getToken()}`);
   if (sessionToken) headers.set('x-session-token', sessionToken);
   if (pendingToken) headers.set('x-pending-token', pendingToken);
-  const mutation =
-    init.method && !['GET', 'HEAD'].includes(init.method.toUpperCase());
+  const keepIntent =
+    init.method?.toUpperCase() === 'POST' &&
+    /^\/api\/(?:invoices|orders(?:\/[^/]+\/(?:items|approve))?)$/.test(path) &&
+    !headers.has('Idempotency-Key');
   // Retain the same key after transport/5xx errors, including reloads; clear after a definitive response.
-  const intent = `cafe:intent:${path}:${customer ? sessionToken || pendingToken || 'guest' : getToken()}:${init.body || ''}`;
-  if (mutation && !headers.has('Idempotency-Key')) {
-    const key = sessionStorage.getItem(intent) || crypto.randomUUID();
+  const intent = `cafe:intent:${path}:${customer ? sessionToken || pendingToken || 'guest' : getStaff()?.id || 'staff'}:${init.body || ''}`;
+  if (keepIntent) {
+    const key = sessionStorage.getItem(intent) || createRequestKey();
     sessionStorage.setItem(intent, key);
     headers.set('Idempotency-Key', key);
   }
   const response = await fetch(path, { ...init, headers });
   if (!response.ok) {
-    if (mutation && response.status < 500 && response.status !== 409)
+    if (keepIntent && response.status < 500 && response.status !== 409)
       sessionStorage.removeItem(intent);
-    const error = (await response
-      .json()
-      .catch(() => ({
-        code: 'HTTP_ERROR',
-        message: 'Không thể xử lý yêu cầu.',
-      }))) as ApiError;
+    const error = (await response.json().catch(() => ({
+      code: 'HTTP_ERROR',
+      message: 'Không thể xử lý yêu cầu.',
+    }))) as ApiError;
     if (response.status === 401 && !customer) clearLogin();
     throw new ApiFailure(response.status, error);
   }
   const result =
     response.status === 204 ? (undefined as T) : ((await response.json()) as T);
-  if (mutation) sessionStorage.removeItem(intent);
+  if (keepIntent) sessionStorage.removeItem(intent);
   return result;
 }
 export const money = (value: number) =>

@@ -44,6 +44,12 @@ POS chỉ xác nhận thành công sau khi API trả kết quả. Thu tiền dù
 
 Socket.IO kiểm tra JWT và phiên nhân viên khi kết nối, tham gia phòng và định kỳ trong kết nối đang mở. Khóa tài khoản/đăng xuất ngắt kết nối nhân viên; đóng lượt loại khách khỏi phòng của lượt đó. Client tham gia lại phòng và tải lại dữ liệu khi kết nối lại, đồng thời tải định kỳ khi mất realtime.
 
+Client chỉ lưu mã chống gửi trùng cho đặt món, gọi thêm, duyệt và thu tiền; không lưu request chứa mật khẩu. Mã được tạo cả trên HTTP qua mạng LAN. Lỗi mạng hoặc database tạm thời không làm mất phiên đăng nhập; chỉ phản hồi `401` xác nhận phiên không hợp lệ mới xóa phiên phía client.
+
+Khi duyệt gặp lỗi sau khi PostgreSQL đã lưu đơn, phục vụ có thể bấm duyệt lại để hoàn tất dọn yêu cầu chờ và phát cập nhật, không tạo thêm đơn hoặc token lượt. Request dùng UUID đầy đủ, không ghi đè quyền sở hữu khi trùng mã. Redis từ chối ghi sẽ được trả thành lỗi thay vì thông báo đã gửi thành công.
+
+Hóa đơn mới lưu dấu nội dung yêu cầu trong cùng transaction bằng bảng biên nhận hiện có, không cần migration mới. Gửi lại cùng key nhưng đổi nội dung sẽ bị chặn, kể cả sau khi đơn đã trả hết. Hóa đơn tạo trước cơ chế này chưa có dấu nội dung gốc sẽ trả `409` khi dùng lại key; hãy kiểm tra lịch sử hóa đơn để xác nhận khoản đã thu.
+
 ## Quản trị và QR
 
 Admin hỗ trợ thêm/sửa món, trạng thái bán, giá; cấu hình bàn/QR; cấp tài khoản, đổi vai trò và khóa/mở khóa; lọc đơn theo ngày/bàn/trạng thái; xem hóa đơn và doanh thu. Không xóa món đã có giao dịch, không ngừng dùng bàn đang có lượt mở và không tự khóa/hạ quyền tài khoản quản lý đang dùng.

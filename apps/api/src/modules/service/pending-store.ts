@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { PendingOrderRequestDto } from '@cafe/contracts';
 import type { Redis } from 'ioredis';
+import { ServiceError } from './errors.js';
 
 export const DEFAULT_PENDING_TTL_SECONDS = 900; // 15 minutes (proposal assumption to align with TV2)
 export const DEFAULT_IDEMPOTENCY_TTL_SECONDS = 3600; // 1 hour
@@ -27,7 +28,10 @@ export interface StoredIdempotencyRecord {
 }
 
 export interface PendingRequestStore {
-  savePendingRequest(record: StoredPendingRequest, ttlSeconds?: number): Promise<void>;
+  savePendingRequest(
+    record: StoredPendingRequest,
+    ttlSeconds?: number,
+  ): Promise<void>;
   getPendingRequest(requestId: string): Promise<StoredPendingRequest | null>;
   listPendingRequests(tableId?: string): Promise<StoredPendingRequest[]>;
   deletePendingRequest(requestId: string, tableId: string): Promise<void>;
@@ -35,7 +39,10 @@ export interface PendingRequestStore {
   acquireLock(key: string, ttlMs: number): Promise<string | null>;
   releaseLock(key: string, token: string): Promise<void>;
 
-  getIdempotencyRecord(scope: string, key: string): Promise<StoredIdempotencyRecord | null>;
+  getIdempotencyRecord(
+    scope: string,
+    key: string,
+  ): Promise<StoredIdempotencyRecord | null>;
   saveIdempotencyRecord(
     scope: string,
     key: string,
@@ -52,11 +59,39 @@ else
 end
 `;
 
+// Check types before writing: a Redis script is atomic, but does not roll back commands
+// that ran before a runtime error. Never overwrite another guest's request.
+const SAVE_PENDING_LUA = `
+if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+for i = 2, 3 do
+  local kind = redis.call('TYPE', KEYS[i]).ok
+  if kind ~= 'none' and kind ~= 'set' then
+    return redis.error_reply('WRONGTYPE pending index must be a set')
+  end
+end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+redis.call('SADD', KEYS[2], ARGV[3])
+redis.call('EXPIRE', KEYS[2], tonumber(ARGV[2]) + 60)
+redis.call('SADD', KEYS[3], ARGV[3])
+return 1
+`;
+
+function requestAlreadyExists() {
+  return new ServiceError(
+    409,
+    'CONCURRENT_MODIFICATION',
+    'Mã yêu cầu đã tồn tại. Vui lòng gửi lại.',
+  );
+}
+
 export class RedisPendingStore implements PendingRequestStore {
   private readonly redis: Redis;
   private readonly defaultPendingTtlSeconds: number;
 
-  constructor(redis: Redis, defaultPendingTtlSeconds = DEFAULT_PENDING_TTL_SECONDS) {
+  constructor(
+    redis: Redis,
+    defaultPendingTtlSeconds = DEFAULT_PENDING_TTL_SECONDS,
+  ) {
     this.redis = redis;
     this.defaultPendingTtlSeconds = defaultPendingTtlSeconds;
   }
@@ -69,15 +104,22 @@ export class RedisPendingStore implements PendingRequestStore {
     const tableIndexKey = REDIS_KEYS.pendingTableIndex(record.request.tableId);
     const allIndexKey = REDIS_KEYS.pendingAllIndex();
 
-    const pipeline = this.redis.pipeline();
-    pipeline.set(reqKey, JSON.stringify(record), 'EX', ttlSeconds);
-    pipeline.sadd(tableIndexKey, record.request.id);
-    pipeline.expire(tableIndexKey, ttlSeconds + 60);
-    pipeline.sadd(allIndexKey, record.request.id);
-    await pipeline.exec();
+    const saved = await this.redis.eval(
+      SAVE_PENDING_LUA,
+      3,
+      reqKey,
+      tableIndexKey,
+      allIndexKey,
+      JSON.stringify(record),
+      ttlSeconds,
+      record.request.id,
+    );
+    if (saved !== 1) throw requestAlreadyExists();
   }
 
-  public async getPendingRequest(requestId: string): Promise<StoredPendingRequest | null> {
+  public async getPendingRequest(
+    requestId: string,
+  ): Promise<StoredPendingRequest | null> {
     const raw = await this.redis.get(REDIS_KEYS.pendingRequest(requestId));
     if (!raw) {
       return null;
@@ -92,7 +134,9 @@ export class RedisPendingStore implements PendingRequestStore {
     return parsed;
   }
 
-  public async listPendingRequests(tableId?: string): Promise<StoredPendingRequest[]> {
+  public async listPendingRequests(
+    tableId?: string,
+  ): Promise<StoredPendingRequest[]> {
     const indexKey = tableId
       ? REDIS_KEYS.pendingTableIndex(tableId)
       : REDIS_KEYS.pendingAllIndex();
@@ -119,16 +163,23 @@ export class RedisPendingStore implements PendingRequestStore {
     }
 
     return results.sort(
-      (a, b) => Date.parse(a.request.createdAt) - Date.parse(b.request.createdAt),
+      (a, b) =>
+        Date.parse(a.request.createdAt) - Date.parse(b.request.createdAt),
     );
   }
 
-  public async deletePendingRequest(requestId: string, tableId: string): Promise<void> {
-    const pipeline = this.redis.pipeline();
-    pipeline.del(REDIS_KEYS.pendingRequest(requestId));
-    pipeline.srem(REDIS_KEYS.pendingTableIndex(tableId), requestId);
-    pipeline.srem(REDIS_KEYS.pendingAllIndex(), requestId);
-    await pipeline.exec();
+  public async deletePendingRequest(
+    requestId: string,
+    tableId: string,
+  ): Promise<void> {
+    const transaction = this.redis.multi();
+    transaction.del(REDIS_KEYS.pendingRequest(requestId));
+    transaction.srem(REDIS_KEYS.pendingTableIndex(tableId), requestId);
+    transaction.srem(REDIS_KEYS.pendingAllIndex(), requestId);
+    const results = await transaction.exec();
+    if (!results)
+      throw new Error('Pending request deletion transaction was aborted');
+    for (const [error] of results) if (error) throw error;
   }
 
   public async acquireLock(key: string, ttlMs: number): Promise<string | null> {
@@ -170,9 +221,15 @@ interface ExpiringEntry<T> {
 }
 
 export class InMemoryPendingStore implements PendingRequestStore {
-  private readonly pending = new Map<string, ExpiringEntry<StoredPendingRequest>>();
+  private readonly pending = new Map<
+    string,
+    ExpiringEntry<StoredPendingRequest>
+  >();
   private readonly locks = new Map<string, ExpiringEntry<string>>();
-  private readonly idempotency = new Map<string, ExpiringEntry<StoredIdempotencyRecord>>();
+  private readonly idempotency = new Map<
+    string,
+    ExpiringEntry<StoredIdempotencyRecord>
+  >();
   private readonly defaultPendingTtlSeconds: number;
   private readonly now: () => number;
 
@@ -188,19 +245,31 @@ export class InMemoryPendingStore implements PendingRequestStore {
     record: StoredPendingRequest,
     ttlSeconds = this.defaultPendingTtlSeconds,
   ): Promise<void> {
+    const existing = this.pending.get(record.request.id);
+    if (
+      existing &&
+      existing.expiresAtMs > this.now() &&
+      Date.parse(existing.value.request.expiresAt) > this.now()
+    )
+      throw requestAlreadyExists();
     this.pending.set(record.request.id, {
       value: structuredClone(record),
       expiresAtMs: this.now() + ttlSeconds * 1000,
     });
   }
 
-  public async getPendingRequest(requestId: string): Promise<StoredPendingRequest | null> {
+  public async getPendingRequest(
+    requestId: string,
+  ): Promise<StoredPendingRequest | null> {
     const entry = this.pending.get(requestId);
     if (!entry) {
       return null;
     }
 
-    if (entry.expiresAtMs <= this.now() || Date.parse(entry.value.request.expiresAt) <= this.now()) {
+    if (
+      entry.expiresAtMs <= this.now() ||
+      Date.parse(entry.value.request.expiresAt) <= this.now()
+    ) {
       this.pending.delete(requestId);
       return null;
     }
@@ -208,7 +277,9 @@ export class InMemoryPendingStore implements PendingRequestStore {
     return structuredClone(entry.value);
   }
 
-  public async listPendingRequests(tableId?: string): Promise<StoredPendingRequest[]> {
+  public async listPendingRequests(
+    tableId?: string,
+  ): Promise<StoredPendingRequest[]> {
     const results: StoredPendingRequest[] = [];
     for (const [id] of this.pending) {
       const record = await this.getPendingRequest(id);
@@ -218,11 +289,15 @@ export class InMemoryPendingStore implements PendingRequestStore {
     }
 
     return results.sort(
-      (a, b) => Date.parse(a.request.createdAt) - Date.parse(b.request.createdAt),
+      (a, b) =>
+        Date.parse(a.request.createdAt) - Date.parse(b.request.createdAt),
     );
   }
 
-  public async deletePendingRequest(requestId: string, _tableId: string): Promise<void> {
+  public async deletePendingRequest(
+    requestId: string,
+    _tableId: string,
+  ): Promise<void> {
     this.pending.delete(requestId);
   }
 

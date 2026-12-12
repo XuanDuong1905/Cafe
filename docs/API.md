@@ -4,6 +4,10 @@ REST dùng tiền nguyên VND, thời gian ISO 8601. Lỗi có dạng `{ code, m
 
 Nhân viên gửi `Authorization: Bearer <token>`. Khách gửi `x-session-token` cho lượt đã được duyệt hoặc `x-pending-token` cho yêu cầu chờ duyệt. Mỗi ý định tạo đơn/gọi thêm/duyệt/thu tiền gửi một `Idempotency-Key` ngẫu nhiên và dùng lại chính key khi thử lại do lỗi mạng.
 
+Hóa đơn đối chiếu dấu SHA-256 của `{ orderId, paymentMethod, allocations }` đã chuẩn hóa. Thứ tự các dòng phân bổ không ảnh hưởng đến kết quả đối chiếu, nhưng bỏ `allocations` khác với truyền một danh sách cụ thể. Dấu được lưu trong `ServiceReceipt` cùng transaction tạo hóa đơn. Key của hóa đơn cũ chưa có biên nhận này trả `409 IDEMPOTENCY_CONFLICT`; không suy đoán nội dung ban đầu từ trạng thái đơn hoặc tự tạo khoản thu thay thế.
+
+Biên nhận duyệt theo mã yêu cầu là nguồn khôi phục duy nhất. Duyệt lại tiếp tục dọn Redis và phát trạng thái hiện tại; client có thể nhận sự kiện lặp và phải tải lại trạng thái, không tự cộng thêm món từ sự kiện. Lỗi database khi kiểm tra JWT trả `5xx`, khác với `401` do token/phiên không hợp lệ. Socket.IO báo `AUTH_UNAVAILABLE` khi chưa thể kiểm tra phiên và `UNAUTHORIZED` khi thông tin xác thực không hợp lệ.
+
 | Method | Đường dẫn dưới `/api` | Quyền / hành vi |
 | --- | --- | --- |
 | POST | `/auth/login` | `{ username, password }` → `{ token, staff }`; giới hạn 10 lần/phút/IP |

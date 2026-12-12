@@ -125,6 +125,97 @@ function createBillingFixture(items: OrderItemDto[]) {
 
 describe('BillingService & Router (TV2)', () => {
   process.env.ALLOW_DEV_STAFF_HEADERS = 'true';
+  it('rejects a partial invoice key reused without allocations after the order is fully paid', async () => {
+    const { service, serverStaff, repository } = createBillingFixture([
+      makeOrderItem({ id: 'item-coffee' }),
+    ]);
+    const body = {
+      orderId: 'ord-1',
+      paymentMethod: 'CASH' as const,
+      allocations: [{ orderItemId: 'item-coffee', quantity: 1 }],
+    };
+    const first = await service.createInvoice(body, serverStaff, 'first');
+    await service.createInvoice(body, serverStaff, 'final');
+    await assert.rejects(
+      () =>
+        service.createInvoice(
+          { orderId: 'ord-1', paymentMethod: 'CASH' },
+          serverStaff,
+          'first',
+        ),
+      (error) =>
+        error instanceof ServiceError && error.code === 'IDEMPOTENCY_CONFLICT',
+    );
+    const replay = await service.createInvoice(body, serverStaff, 'first');
+    assert.equal(replay.invoice.id, first.invoice.id);
+    assert.equal('requestFingerprint' in replay.invoice, false);
+    assert.equal((await repository.listInvoicesByOrderId('ord-1')).length, 2);
+  });
+
+  it('matches normalized explicit allocations regardless of list order and replays implicit full payment', async () => {
+    const { service, serverStaff } = createBillingFixture([
+      makeOrderItem({ id: 'item-a', quantity: 1 }),
+      makeOrderItem({ id: 'item-b', quantity: 1 }),
+    ]);
+    const allocations = [
+      { orderItemId: 'item-a', quantity: 1 },
+      { orderItemId: 'item-b', quantity: 1 },
+    ];
+    const body = {
+      orderId: 'ord-1',
+      paymentMethod: 'CASH' as const,
+      allocations,
+    };
+    const first = await service.createInvoice(body, serverStaff, 'explicit');
+    const replay = await service.createInvoice(
+      { ...body, allocations: [...allocations].reverse() },
+      serverStaff,
+      'explicit',
+    );
+    assert.equal(replay.invoice.id, first.invoice.id);
+    const fixture = createBillingFixture([makeOrderItem({ id: 'item-c' })]);
+    const implicit = await fixture.service.createInvoice(
+      { orderId: 'ord-1', paymentMethod: 'CASH' },
+      fixture.serverStaff,
+      'implicit',
+    );
+    const repeated = await fixture.service.createInvoice(
+      { orderId: 'ord-1', paymentMethod: 'CASH' },
+      fixture.serverStaff,
+      'implicit',
+    );
+    assert.equal(implicit.invoice.id, repeated.invoice.id);
+  });
+
+  it('rejects ambiguous retries of legacy invoices without creating another charge', async () => {
+    const { service, serverStaff } = createBillingFixture([
+      makeOrderItem({ id: 'item-coffee' }),
+    ]);
+    const paid = await service.createInvoice(
+      { orderId: 'ord-1', paymentMethod: 'CASH' },
+      serverStaff,
+      'old-key',
+    );
+    const repository = new InMemoryBillingRepository({
+      orders: [paid.order],
+      sessions: [paid.session],
+      tables: [paid.table],
+      invoices: [{ ...paid.invoice, idempotencyKey: 'old-key' }],
+    });
+    const upgraded = new BillingService({ repository });
+    await assert.rejects(
+      () =>
+        upgraded.createInvoice(
+          { orderId: 'ord-1', paymentMethod: 'CASH' },
+          serverStaff,
+          'old-key',
+        ),
+      (error) =>
+        error instanceof ServiceError && error.code === 'IDEMPOTENCY_CONFLICT',
+    );
+    assert.equal((await repository.listInvoicesByOrderId('ord-1')).length, 1);
+  });
+
   it('TC-18: splits 1 cup out of a 2-cup SERVED line while keeping session OPEN, then closes on final payment', async () => {
     const { repository, service, events, serverStaff } = createBillingFixture([
       makeOrderItem({

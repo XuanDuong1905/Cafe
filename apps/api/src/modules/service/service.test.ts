@@ -88,6 +88,135 @@ function createFixture(options?: {
 }
 
 describe('ServiceFlow acceptance criteria (TV1)', () => {
+  it('recovers pending cleanup and notifications after a Redis failure following database commit', async (t) => {
+    const { service, repository, pendingStore, events, serverStaff } =
+      createFixture();
+    const created = await service.createOrder({
+      qrCode: 'QR-B01',
+      items: [{ menuItemId: 'coffee', quantity: 1 }],
+    });
+    assert.equal(created.payload.mode, 'PENDING');
+    if (created.payload.mode !== 'PENDING') return;
+    assert.match(
+      created.payload.request.id,
+      /^REQ-[A-F0-9]{8}-[A-F0-9]{4}-4[A-F0-9]{3}-[89AB][A-F0-9]{3}-[A-F0-9]{12}$/,
+    );
+    const requestId = created.payload.request.id;
+    const remove = pendingStore.deletePendingRequest.bind(pendingStore);
+    let failed = false;
+    t.mock.method(
+      pendingStore,
+      'deletePendingRequest',
+      async (id: string, tableId: string) => {
+        if (!failed) {
+          failed = true;
+          throw new Error('Redis unavailable after commit');
+        }
+        return remove(id, tableId);
+      },
+    );
+    await assert.rejects(() =>
+      service.approvePendingRequest(requestId, serverStaff),
+    );
+    assert.equal((await repository.listOpenOrders()).length, 1);
+    assert.equal((await pendingStore.listPendingRequests()).length, 1);
+    const result = await service.approvePendingRequest(requestId, serverStaff);
+    assert.equal((await pendingStore.listPendingRequests()).length, 0);
+    assert.equal((await repository.listOpenOrders()).length, 1);
+    assert.equal(result.order.items.length, 1);
+    assert.equal(
+      events.filter((event) => event.type === 'order:confirmed').length,
+      1,
+    );
+    assert.equal(
+      (await service.getRequestStatus(requestId, created.payload.pendingToken))
+        .mode,
+      'APPROVED',
+    );
+  });
+
+  it('retries notification failures without a second order, token, or approval cache', async (t) => {
+    const { service, repository, pendingStore, serverStaff } = createFixture();
+    const created = await service.createOrder({
+      qrCode: 'QR-B01',
+      items: [{ menuItemId: 'coffee', quantity: 1 }],
+    });
+    if (created.payload.mode !== 'PENDING')
+      throw new Error('Expected pending request');
+    const requestId = created.payload.request.id;
+    t.mock.method(pendingStore, 'saveIdempotencyRecord', async () => {
+      throw new Error('Approval must not depend on a redundant Redis cache');
+    });
+    const { NOOP_SERVICE_EVENT_PUBLISHER } = await import('./events.js');
+    let emitted = 0;
+    const recovered = new ServiceFlow({
+      repository,
+      pendingStore,
+      publisher: {
+        ...NOOP_SERVICE_EVENT_PUBLISHER,
+        emitOrderConfirmed: () => {
+          if (++emitted === 1) throw new Error('Notification failed');
+        },
+      },
+    });
+    await assert.rejects(() =>
+      recovered.approvePendingRequest(requestId, serverStaff, 'first-key'),
+    );
+    assert.equal((await pendingStore.listPendingRequests()).length, 0);
+    const retry = await recovered.approvePendingRequest(
+      created.payload.request.id,
+      serverStaff,
+      'another-key',
+    );
+    const repeated = await recovered.approvePendingRequest(
+      created.payload.request.id,
+      serverStaff,
+    );
+    assert.equal(retry.order.id, repeated.order.id);
+    assert.equal(retry.sessionToken, repeated.sessionToken);
+    assert.equal((await repository.listOpenOrders()).length, 1);
+    await service.updateOrderItem(
+      retry.order.id,
+      retry.order.items[0].id,
+      { cancel: true },
+      { sessionToken: retry.sessionToken },
+    );
+    await service.closeEmptySession(retry.session.id, serverStaff);
+    const afterClosed = await recovered.approvePendingRequest(
+      created.payload.request.id,
+      serverStaff,
+    );
+    assert.equal(afterClosed.session.status, 'CLOSED');
+    assert.equal(afterClosed.order.status, 'CANCELLED');
+    assert.equal(emitted, 3); // No new confirmation is emitted for a closed session.
+  });
+
+  it('rejects a reused request id whose owner differs from the durable receipt', async () => {
+    const { service, pendingStore, serverStaff } = createFixture();
+    const created = await service.createOrder({
+      qrCode: 'QR-B01',
+      items: [{ menuItemId: 'coffee', quantity: 1 }],
+    });
+    if (created.payload.mode !== 'PENDING')
+      throw new Error('Expected pending request');
+    const requestId = created.payload.request.id;
+    await service.approvePendingRequest(created.payload.request.id, serverStaff);
+    await pendingStore.savePendingRequest({
+      request: created.payload.request,
+      pendingToken: 'different-owner',
+    });
+    await assert.rejects(
+      () => service.approvePendingRequest(requestId, serverStaff),
+      (error) =>
+        error instanceof ServiceError && error.code === 'IDEMPOTENCY_CONFLICT',
+    );
+    assert.equal(
+      (await pendingStore.getPendingRequest(created.payload.request.id))
+        ?.pendingToken,
+      'different-owner',
+    );
+  });
+
   it('TC-01: validates active QR, rejects invalid QR and inactive table', async () => {
     const { service } = createFixture();
 

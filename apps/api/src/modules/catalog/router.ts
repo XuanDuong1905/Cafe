@@ -9,7 +9,7 @@ const text = z.string().trim().min(1).max(200);
 const dish = z.object({
   code: text,
   name: text,
-  description: z.string().max(2000).default(''),
+  description: z.string().max(2000).optional(),
   priceVnd: z.number().int().min(1).max(10_000_000),
   categoryId: text,
   status: z.enum(['CON_MON', 'TAM_HET', 'NGUNG_BAN']),
@@ -58,13 +58,11 @@ export function createCatalogRouter(
   });
   router.post('/admin/menu-items', async (req, res) => {
     const data = dish.parse(req.body);
-    res
-      .status(201)
-      .json(
-        await prisma.menuItem.create({
-          data: { ...data, available: data.status === 'CON_MON' },
-        }),
-      );
+    res.status(201).json(
+      await prisma.menuItem.create({
+        data: { ...data, available: data.status === 'CON_MON' },
+      }),
+    );
   });
   router.patch('/admin/menu-items/:id', async (req, res) => {
     const data = dish.partial().parse(req.body);
@@ -149,14 +147,12 @@ export function createCatalogRouter(
         'VALIDATION_ERROR',
         'Cần mật khẩu cho tài khoản mới.',
       );
-    res
-      .status(201)
-      .json(
-        await prisma.staffAccount.create({
-          data: { ...data, passwordHash: await hashPassword(password) },
-          select: publicAccount,
-        }),
-      );
+    res.status(201).json(
+      await prisma.staffAccount.create({
+        data: { ...data, passwordHash: await hashPassword(password) },
+        select: publicAccount,
+      }),
+    );
   });
   router.patch('/admin/accounts/:id', async (req, res) => {
     const { password, ...data } = account.partial().parse(req.body);

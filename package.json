@@ -16,7 +16,8 @@
     "db:generate": "npm run db:generate -w @cafe/api",
     "db:migrate": "npm run db:migrate -w @cafe/api",
     "db:seed": "npm run db:seed -w @cafe/api",
-    "test": "npm test -w @cafe/api",
+    "test": "npm test -w @cafe/api && npm run test:web",
+    "test:web": "node --import tsx --test tests/unit/api-client.test.ts",
     "test:integration": "npm run db:generate && npm run build -w @cafe/contracts && node scripts/run-integration.mjs",
     "test:e2e": "npm run db:generate && npm run build -w @cafe/contracts && node scripts/run-integration.mjs --browser",
     "start": "npm run start -w @cafe/api"

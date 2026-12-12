@@ -290,7 +290,7 @@ export class ServiceFlow {
     }
 
     const nowMs = this.now();
-    const requestId = `REQ-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const requestId = `REQ-${randomUUID().toUpperCase()}`;
     const pendingToken = `pt_${randomBytes(16).toString('hex')}`;
     const pendingItems: PendingOrderItemDto[] = resolvedItems.map(
       (item, idx) => ({
@@ -443,7 +443,7 @@ export class ServiceFlow {
   public async approvePendingRequest(
     requestId: string,
     staff: StaffUserContext,
-    idempotencyKey?: string,
+    _idempotencyKey?: string,
   ): Promise<ApproveOrderResponse> {
     if (staff.role !== 'SERVER') {
       throw new ServiceError(
@@ -451,23 +451,6 @@ export class ServiceFlow {
         'FORBIDDEN',
         'Chỉ nhân viên phục vụ mới được duyệt yêu cầu.',
       );
-    }
-
-    const previousApproval = await this.repository.getReceipt(
-      `approved:${requestId}`,
-    );
-    if (previousApproval)
-      return previousApproval.result as ApproveOrderResponse;
-
-    const idemKey = idempotencyKey?.trim();
-    if (idemKey) {
-      const cached = await this.pendingStore.getIdempotencyRecord(
-        `approve-order:${requestId}:${staff.id}`,
-        idemKey,
-      );
-      if (cached) {
-        return cached.body as ApproveOrderResponse;
-      }
     }
 
     const approveLockKey = REDIS_KEYS.approveLock(requestId);
@@ -487,8 +470,11 @@ export class ServiceFlow {
     let tableLockToken: string | null = null;
 
     try {
-      const stored = await this.pendingStore.getPendingRequest(requestId);
-      if (!stored) {
+      const [stored, previousApproval] = await Promise.all([
+        this.pendingStore.getPendingRequest(requestId),
+        this.repository.getReceipt(`approved:${requestId}`),
+      ]);
+      if (!stored && !previousApproval) {
         throw new ServiceError(
           410,
           'REQUEST_EXPIRED',
@@ -496,7 +482,11 @@ export class ServiceFlow {
         );
       }
 
-      tableLockKey = REDIS_KEYS.tableLock(stored.request.tableId);
+      const previous = previousApproval?.result as
+        ApproveOrderResponse | undefined;
+      tableLockKey = REDIS_KEYS.tableLock(
+        stored?.request.tableId ?? previous!.order.tableId,
+      );
       tableLockToken = await this.pendingStore.acquireLock(
         tableLockKey,
         60_000,
@@ -508,6 +498,26 @@ export class ServiceFlow {
           'Bàn đang có thao tác mở lượt khác, vui lòng thử lại.',
         );
       }
+
+      if (previousApproval && previous) {
+        if (
+          stored &&
+          previousApproval.fingerprint !== this.digest(stored.pendingToken)
+        ) {
+          throw new ServiceError(
+            409,
+            'IDEMPOTENCY_CONFLICT',
+            'Mã yêu cầu thuộc một lượt đã xử lý trước đó.',
+          );
+        }
+        return await this.completeApproval(requestId, previous);
+      }
+      if (!stored)
+        throw new ServiceError(
+          410,
+          'REQUEST_EXPIRED',
+          'Yêu cầu chờ duyệt đã hết hạn.',
+        );
 
       // TC-03: Re-check menu availability before committing (keep locked unitPriceVnd per QD-05).
       const menuIds = stored.request.items.map((item) => item.menuItemId);
@@ -600,58 +610,48 @@ export class ServiceFlow {
         },
       );
 
-      // ONLY after PostgreSQL commit succeeds: remove Redis pending entry & emit events (QD-12, TC-19).
-      await this.pendingStore.deletePendingRequest(
-        stored.request.id,
-        stored.request.tableId,
-      );
-
-      const response: ApproveOrderResponse = {
-        session: committed.session,
-        order: committed.order,
-        sessionToken: committed.sessionToken,
-      };
-
-      await this.pendingStore.saveIdempotencyRecord(
-        'approved-request',
-        stored.request.id,
-        {
-          statusCode: 200,
-          body: { pendingToken: stored.pendingToken, response },
-          createdAt: new Date(this.now()).toISOString(),
-        },
-      );
-
-      if (idemKey) {
-        await this.pendingStore.saveIdempotencyRecord(
-          `approve-order:${requestId}:${staff.id}`,
-          idemKey,
-          {
-            statusCode: 200,
-            body: response,
-            createdAt: new Date(this.now()).toISOString(),
-          },
-        );
-      }
-
-      this.publisher.emitOrderConfirmed({
-        session: committed.session,
-        order: committed.order,
-        pendingRequestId: stored.request.id,
-      });
-      this.publisher.emitOrderUpdated({
-        order: committed.order,
-        reason: 'ORDER_APPROVED',
-        notifyKds: false,
-      });
-
-      return response;
+      return await this.completeApproval(requestId, committed);
     } finally {
       if (tableLockKey && tableLockToken) {
         await this.pendingStore.releaseLock(tableLockKey, tableLockToken);
       }
       await this.pendingStore.releaseLock(approveLockKey, approveLockToken);
     }
+  }
+
+  private async completeApproval(
+    requestId: string,
+    committed: ApproveOrderResponse,
+  ): Promise<ApproveOrderResponse> {
+    // Retry this work even when the database receipt already exists. Notifications may repeat;
+    // order creation must not. Read current state so a replay cannot resurrect a closed session.
+    await this.pendingStore.deletePendingRequest(
+      requestId,
+      committed.order.tableId,
+    );
+    const [session, order] = await Promise.all([
+      this.repository.findSessionById(committed.session.id),
+      this.repository.findOrderById(committed.order.id),
+    ]);
+    if (!session || !order)
+      throw new ServiceError(
+        404,
+        'ORDER_NOT_FOUND',
+        'Không tìm thấy đơn hàng đã duyệt.',
+      );
+    if (session.status === 'OPEN') {
+      this.publisher.emitOrderConfirmed({
+        session,
+        order,
+        pendingRequestId: requestId,
+      });
+      this.publisher.emitOrderUpdated({
+        order,
+        reason: 'ORDER_APPROVED',
+        notifyKds: false,
+      });
+    }
+    return { session, order, sessionToken: committed.sessionToken };
   }
 
   /**
@@ -1293,32 +1293,6 @@ export class ServiceFlow {
           'Lượt phục vụ đã kết thúc.',
         );
       return { mode: 'APPROVED' as const, ...response };
-    }
-    const receipt = await this.pendingStore.getIdempotencyRecord(
-      'approved-request',
-      requestId,
-    );
-    if (receipt) {
-      const stored = receipt.body as {
-        pendingToken: string;
-        response: ApproveOrderResponse;
-      };
-      if (stored.pendingToken !== pendingToken)
-        throw new ServiceError(
-          403,
-          'SESSION_ACCESS_DENIED',
-          'Mã sở hữu không hợp lệ.',
-        );
-      const access = await this.repository.findSessionAccessByToken(
-        stored.response.sessionToken,
-      );
-      if (!access)
-        throw new ServiceError(
-          410,
-          'SESSION_CLOSED',
-          'Lượt phục vụ đã kết thúc.',
-        );
-      return { mode: 'APPROVED' as const, ...stored.response };
     }
     const stored = await this.pendingStore.getPendingRequest(requestId);
     if (!stored)

@@ -196,7 +196,14 @@ export class PrismaBillingRepository implements BillingRepository {
               },
             },
           });
-          return found ? mapInvoice(found) : null;
+          if (!found) return null;
+          const receipt = await prismaTx.serviceReceipt.findUnique({
+            where: { key: `invoice:${key}` },
+          });
+          return {
+            ...mapInvoice(found),
+            requestFingerprint: receipt?.fingerprint ?? null,
+          };
         },
 
         getOrderContextForUpdate: async (orderId) => {
@@ -231,6 +238,15 @@ export class PrismaBillingRepository implements BillingRepository {
               },
             });
 
+            if (input.idempotencyKey) {
+              await prismaTx.serviceReceipt.create({
+                data: {
+                  key: `invoice:${input.idempotencyKey}`,
+                  fingerprint: input.requestFingerprint,
+                  result: { invoiceId: created.id },
+                },
+              });
+            }
             return mapInvoice(created);
           } catch (error) {
             const code =

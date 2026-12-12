@@ -16,6 +16,15 @@ import type {
   TableAccessResponse,
 } from '@cafe/contracts';
 import { createApplication } from '../app.js';
+import { Redis } from 'ioredis';
+import {
+  RedisPendingStore,
+  REDIS_KEYS,
+  type StoredPendingRequest,
+} from '../modules/service/pending-store.js';
+import { PrismaServiceRepository } from '../modules/service/prisma-repository.js';
+import { ServiceFlow } from '../modules/service/service.js';
+import { NOOP_SERVICE_EVENT_PUBLISHER } from '../modules/service/events.js';
 
 const runtime = createApplication();
 let base = '';
@@ -273,6 +282,22 @@ test('QR → pending → approved → KDS → served → split payment → close
   assert.equal(final.closedSession, true);
   assert.equal(final.table.status, 'EMPTY');
   assert.equal(final.order.status, 'PAID');
+  await request('/invoices', {
+    method: 'POST',
+    token: server.token,
+    body: { orderId: approved.order.id, paymentMethod: 'CASH' },
+    key: invoiceKey,
+    status: 409,
+  });
+  const originalReplay = await request<CreateInvoiceResponse>('/invoices', {
+    method: 'POST',
+    token: server.token,
+    body: invoiceBody,
+    key: invoiceKey,
+    status: 201,
+  });
+  assert.equal(originalReplay.invoice.id, partial.invoice.id);
+  assert.equal('requestFingerprint' in originalReplay.invoice, false);
   await request(`/orders/${approved.order.id}`, {
     session: approved.sessionToken,
     status: 403,
@@ -296,6 +321,155 @@ test('QR → pending → approved → KDS → served → split payment → close
     0,
   );
 });
+
+test(
+  'Redis atomically preserves request ownership and surfaces command errors',
+  { skip: !process.env.REDIS_URL },
+  async () => {
+    const redis = new Redis(process.env.REDIS_URL!);
+    const store = new RedisPendingStore(redis);
+    const id = `redis-regression-${randomUUID()}`;
+    const tableId = `table-${randomUUID()}`;
+    const otherTable = `table-${randomUUID()}`;
+    const record: StoredPendingRequest = {
+      pendingToken: 'original-owner',
+      request: {
+        id,
+        tableId,
+        tableCode: 'TEST',
+        status: 'PENDING',
+        items: [],
+        totalVnd: 0,
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+    };
+    try {
+      await redis.set(
+        REDIS_KEYS.pendingTableIndex(tableId),
+        'wrong-index-type',
+      );
+      await assert.rejects(() => store.savePendingRequest(record), /WRONGTYPE/);
+      assert.equal(await redis.exists(REDIS_KEYS.pendingRequest(id)), 0);
+      assert.equal(await redis.sismember(REDIS_KEYS.pendingAllIndex(), id), 0);
+      await redis.del(REDIS_KEYS.pendingTableIndex(tableId));
+      await store.savePendingRequest(record);
+      await assert.rejects(() =>
+        store.savePendingRequest({
+          ...record,
+          pendingToken: 'other-owner',
+          request: { ...record.request, tableId: otherTable },
+        }),
+      );
+      assert.equal(
+        (await store.getPendingRequest(id))?.pendingToken,
+        'original-owner',
+      );
+      assert.equal(
+        await redis.exists(REDIS_KEYS.pendingTableIndex(otherTable)),
+        0,
+      );
+      assert.equal(
+        await redis.sismember(REDIS_KEYS.pendingTableIndex(tableId), id),
+        1,
+      );
+      assert.ok((await redis.ttl(REDIS_KEYS.pendingRequest(id))) > 0);
+      await redis.del(REDIS_KEYS.pendingTableIndex(tableId));
+      await redis.set(
+        REDIS_KEYS.pendingTableIndex(tableId),
+        'wrong-index-type',
+      );
+      await assert.rejects(
+        () => store.deletePendingRequest(id, tableId),
+        /WRONGTYPE/,
+      );
+    } finally {
+      await redis.del(
+        REDIS_KEYS.pendingRequest(id),
+        REDIS_KEYS.pendingTableIndex(tableId),
+        REDIS_KEYS.pendingTableIndex(otherTable),
+      );
+      await redis.srem(REDIS_KEYS.pendingAllIndex(), id);
+      await redis.quit();
+    }
+  },
+);
+
+test(
+  'a committed PostgreSQL approval survives a Redis cleanup failure and retries without duplicate items',
+  { skip: !process.env.REDIS_URL },
+  async () => {
+    const redis = new Redis(process.env.REDIS_URL!);
+    let failCleanup = true;
+    class RecoveringStore extends RedisPendingStore {
+      override async deletePendingRequest(id: string, tableId: string) {
+        if (failCleanup) {
+          failCleanup = false;
+          throw new Error('Redis transport lost after commit');
+        }
+        return super.deletePendingRequest(id, tableId);
+      }
+    }
+    const store = new RecoveringStore(redis);
+    const repository = new PrismaServiceRepository(runtime.prisma);
+    let notified = 0;
+    const flow = new ServiceFlow({
+      repository,
+      pendingStore: store,
+      publisher: {
+        ...NOOP_SERVICE_EVENT_PUBLISHER,
+        emitOrderConfirmed: () => {
+          notified++;
+        },
+      },
+    });
+    const staff = { id: server.staff.id, role: 'SERVER' as const };
+    try {
+      const dish = (await request<MenuResponse>('/menu')).items.find(
+        (item) => item.status === 'CON_MON',
+      )!;
+      const created = await flow.createOrder({
+        qrCode: 'QR-B05',
+        items: [{ menuItemId: dish.id, quantity: 1 }],
+      });
+      if (created.payload.mode !== 'PENDING')
+        throw new Error('Expected pending request');
+      const requestId = created.payload.request.id;
+      await assert.rejects(() => flow.approvePendingRequest(requestId, staff));
+      assert.ok(await repository.getReceipt(`approved:${requestId}`));
+      assert.equal(
+        (await store.listPendingRequests(created.payload.request.tableId))
+          .length,
+        1,
+      );
+      const approved = await flow.approvePendingRequest(requestId, staff);
+      assert.equal(
+        (await store.listPendingRequests(approved.order.tableId)).length,
+        0,
+      );
+      assert.equal(approved.order.items.length, 1);
+      assert.equal(notified, 1);
+      assert.equal(
+        await runtime.prisma.order.count({
+          where: { sessionId: approved.session.id },
+        }),
+        1,
+      );
+      await flow.updateOrderItem(
+        approved.order.id,
+        approved.order.items[0].id,
+        { cancel: true },
+        { sessionToken: approved.sessionToken },
+      );
+      await flow.closeEmptySession(approved.session.id, staff);
+      const closed = await flow.approvePendingRequest(requestId, staff);
+      assert.equal(closed.session.status, 'CLOSED');
+      assert.equal(notified, 1);
+    } finally {
+      await redis.quit();
+    }
+  },
+);
 
 test('admin CRUD validates role, locks live tables, hides discontinued dishes, and revokes sessions immediately', async () => {
   await request('/admin/accounts', { token: server.token, status: 403 });
@@ -348,6 +522,7 @@ test('admin CRUD validates role, locks live tables, hides discontinued dishes, a
     body: {
       code: 'TEST-ITEM',
       name: 'Món thử',
+      description: 'Mô tả phải được giữ lại',
       priceVnd: 15000,
       categoryId: category,
       status: 'CON_MON',
@@ -357,8 +532,29 @@ test('admin CRUD validates role, locks live tables, hides discontinued dishes, a
   await request(`/admin/menu-items/${item.id}`, {
     method: 'PATCH',
     token: manager.token,
+    body: { priceVnd: 16000 },
+  });
+  assert.equal(
+    (
+      await runtime.prisma.menuItem.findUniqueOrThrow({
+        where: { id: item.id },
+      })
+    ).description,
+    'Mô tả phải được giữ lại',
+  );
+  await request(`/admin/menu-items/${item.id}`, {
+    method: 'PATCH',
+    token: manager.token,
     body: { status: 'NGUNG_BAN' },
   });
+  assert.equal(
+    (
+      await runtime.prisma.menuItem.findUniqueOrThrow({
+        where: { id: item.id },
+      })
+    ).description,
+    'Mô tả phải được giữ lại',
+  );
   assert.equal(
     (await request<MenuResponse>('/menu')).items.some(
       (row) => row.id === item.id,
