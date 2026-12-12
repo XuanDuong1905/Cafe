@@ -1,0 +1,187 @@
+import type {
+  OrdersReportQuery,
+  OrdersReportResponse,
+  OrderStatus,
+  RevenueDailyPointDto,
+  RevenueReportQuery,
+  RevenueReportResponse,
+} from '@cafe/contracts';
+
+import { ServiceError } from '../service/errors.js';
+
+import type { ReportsRepository } from './repository.js';
+
+const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const VALID_ORDER_STATUSES = new Set<OrderStatus>([
+  'OPEN',
+  'PAYMENT_PENDING',
+  'PAID',
+  'CANCELLED',
+]);
+
+function parseVietnamDateStartUtc(dateStr: string, fieldName: string): Date {
+  const match = DATE_PATTERN.exec(dateStr.trim());
+  if (!match) {
+    throw new ServiceError(
+      400,
+      'VALIDATION_ERROR',
+      `Tham số ${fieldName} phải đúng định dạng YYYY-MM-DD.`,
+      { [fieldName]: dateStr },
+    );
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const probe = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    throw new ServiceError(
+      400,
+      'VALIDATION_ERROR',
+      `Ngày ${fieldName} không tồn tại trên lịch.`,
+      { [fieldName]: dateStr },
+    );
+  }
+
+  return new Date(Date.UTC(year, month - 1, day) - VIETNAM_OFFSET_MS);
+}
+
+function toVietnamDateKey(isoTimestamp: string): string {
+  const vnTime = new Date(Date.parse(isoTimestamp) + VIETNAM_OFFSET_MS);
+  const year = vnTime.getUTCFullYear();
+  const month = String(vnTime.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(vnTime.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function enumerateDateKeys(fromUtc: Date, toExclusiveUtc: Date): string[] {
+  const keys: string[] = [];
+  for (let t = fromUtc.getTime(); t < toExclusiveUtc.getTime(); t += DAY_MS) {
+    keys.push(toVietnamDateKey(new Date(t).toISOString()));
+  }
+  return keys;
+}
+
+export class ReportsService {
+  constructor(private readonly repository: ReportsRepository) {}
+
+  public async getOrdersReport(query: OrdersReportQuery): Promise<OrdersReportResponse> {
+    const fromRaw = query.from?.trim() || undefined;
+    const toRaw = query.to?.trim() || undefined;
+    const tableId = query.tableId?.trim() || undefined;
+    const status = query.status?.trim() as OrderStatus | undefined;
+
+    if (status && !VALID_ORDER_STATUSES.has(status)) {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Trạng thái đơn hàng lọc không hợp lệ.',
+        { status },
+      );
+    }
+
+    const fromUtc = fromRaw ? parseVietnamDateStartUtc(fromRaw, 'from') : undefined;
+    const toStartUtc = toRaw ? parseVietnamDateStartUtc(toRaw, 'to') : undefined;
+
+    if (fromUtc && toStartUtc && fromUtc.getTime() > toStartUtc.getTime()) {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Ngày bắt đầu (from) không được lớn hơn ngày kết thúc (to).',
+        { from: fromRaw, to: toRaw },
+      );
+    }
+
+    const toExclusiveUtc = toStartUtc ? new Date(toStartUtc.getTime() + DAY_MS) : undefined;
+
+    const items = await this.repository.listOrders({
+      fromUtc,
+      toExclusiveUtc,
+      tableId,
+      status,
+    });
+
+    return {
+      items,
+      totalCount: items.length,
+    };
+  }
+
+  public async getRevenueReport(query: Partial<RevenueReportQuery>): Promise<RevenueReportResponse> {
+    const from = typeof query.from === 'string' ? query.from.trim() : '';
+    const to = typeof query.to === 'string' ? query.to.trim() : '';
+
+    if (!from || !to) {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Yêu cầu cung cấp đầy đủ ngày bắt đầu (from) và ngày kết thúc (to).',
+      );
+    }
+
+    const fromUtc = parseVietnamDateStartUtc(from, 'from');
+    const toStartUtc = parseVietnamDateStartUtc(to, 'to');
+
+    if (fromUtc.getTime() > toStartUtc.getTime()) {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Ngày bắt đầu (from) không được lớn hơn ngày kết thúc (to).',
+        { from, to },
+      );
+    }
+
+    const toExclusiveUtc = new Date(toStartUtc.getTime() + DAY_MS);
+
+    const [invoices, completedOrders] = await Promise.all([
+      this.repository.listInvoicesPaidInRange(fromUtc, toExclusiveUtc),
+      this.repository.listCompletedOrdersInRange(fromUtc, toExclusiveUtc),
+    ]);
+
+    const dailyMap = new Map<string, RevenueDailyPointDto>();
+    for (const dateKey of enumerateDateKeys(fromUtc, toExclusiveUtc)) {
+      dailyMap.set(dateKey, {
+        date: dateKey,
+        revenueVnd: 0,
+        paymentCount: 0,
+        completedOrderCount: 0,
+      });
+    }
+
+    let totalRevenueVnd = 0;
+    for (const invoice of invoices) {
+      totalRevenueVnd += invoice.totalVnd;
+      const key = toVietnamDateKey(invoice.paidAt);
+      const bucket = dailyMap.get(key);
+      if (bucket) {
+        bucket.revenueVnd += invoice.totalVnd;
+        bucket.paymentCount += 1;
+      }
+    }
+
+    for (const order of completedOrders) {
+      const key = toVietnamDateKey(order.paidAt);
+      const bucket = dailyMap.get(key);
+      if (bucket) {
+        bucket.completedOrderCount += 1;
+      }
+    }
+
+    return {
+      from,
+      to,
+      timezone: '+07:00',
+      totalRevenueVnd,
+      paymentCount: invoices.length,
+      completedOrderCount: completedOrders.length,
+      daily: Array.from(dailyMap.values()),
+    };
+  }
+}

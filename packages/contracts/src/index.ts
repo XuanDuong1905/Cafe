@@ -297,3 +297,6 @@ export interface ServerToClientEvents {
   }) => void;
   'session:closed': (data: { session: ServiceSessionDto; table: TableDto }) => void;
 }
+
+export * from './billing.js';
+export * from './reports.js';
