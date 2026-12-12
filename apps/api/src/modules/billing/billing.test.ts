@@ -18,10 +18,7 @@ import type { StaffUserContext } from '../service/auth.js';
 import { ServiceError } from '../service/errors.js';
 import type { ServiceEventPublisher } from '../service/events.js';
 
-import {
-  computeOrderTotals,
-  InMemoryBillingRepository,
-} from './repository.js';
+import { computeOrderTotals, InMemoryBillingRepository } from './repository.js';
 import { createBillingRouter } from './router.js';
 import { BillingService } from './service.js';
 
@@ -30,7 +27,9 @@ interface RecordedEvent {
   payload: unknown;
 }
 
-function makeOrderItem(overrides: Partial<OrderItemDto> & { id: string }): OrderItemDto {
+function makeOrderItem(
+  overrides: Partial<OrderItemDto> & { id: string },
+): OrderItemDto {
   const now = '2026-12-10T05:00:00.000Z';
   return {
     orderId: 'ord-1',
@@ -88,9 +87,11 @@ function createBillingFixture(items: OrderItemDto[]) {
   const publisher: ServiceEventPublisher = {
     emitOrderPending: () => undefined,
     emitOrderConfirmed: () => undefined,
-    emitOrderUpdated: (payload) => events.push({ type: 'order:updated', payload }),
+    emitOrderUpdated: (payload) =>
+      events.push({ type: 'order:updated', payload }),
     emitItemUpdated: () => undefined,
-    emitSessionClosed: (payload) => events.push({ type: 'session:closed', payload }),
+    emitSessionClosed: (payload) =>
+      events.push({ type: 'session:closed', payload }),
   };
 
   const repository = new InMemoryBillingRepository({
@@ -106,7 +107,10 @@ function createBillingFixture(items: OrderItemDto[]) {
     now: () => currentTime,
   });
 
-  const serverStaff: StaffUserContext = { id: 'staff-server-1', role: 'SERVER' };
+  const serverStaff: StaffUserContext = {
+    id: 'staff-server-1',
+    role: 'SERVER',
+  };
 
   return {
     repository,
@@ -120,6 +124,7 @@ function createBillingFixture(items: OrderItemDto[]) {
 }
 
 describe('BillingService & Router (TV2)', () => {
+  process.env.ALLOW_DEV_STAFF_HEADERS = 'true';
   it('TC-18: splits 1 cup out of a 2-cup SERVED line while keeping session OPEN, then closes on final payment', async () => {
     const { repository, service, events, serverStaff } = createBillingFixture([
       makeOrderItem({
@@ -170,7 +175,8 @@ describe('BillingService & Router (TV2)', () => {
           serverStaff,
           'pay-over-alloc',
         ),
-      (err: unknown) => err instanceof ServiceError && err.code === 'VALIDATION_ERROR',
+      (err: unknown) =>
+        err instanceof ServiceError && err.code === 'VALIDATION_ERROR',
     );
 
     const final = await service.createInvoice(
@@ -201,7 +207,12 @@ describe('BillingService & Router (TV2)', () => {
 
   it('TC-10 / TC-17: replays identical Idempotency-Key without double-charging and rejects mismatched payload', async () => {
     const { service, events, serverStaff } = createBillingFixture([
-      makeOrderItem({ id: 'item-coffee', quantity: 2, unitPriceVnd: 30000, status: 'SERVED' }),
+      makeOrderItem({
+        id: 'item-coffee',
+        quantity: 2,
+        unitPriceVnd: 30000,
+        status: 'SERVED',
+      }),
     ]);
 
     const first = await service.createInvoice(
@@ -263,8 +274,16 @@ describe('BillingService & Router (TV2)', () => {
     );
 
     const [concurrentA, concurrentB] = await Promise.all([
-      service.createInvoice({ orderId: 'ord-1', paymentMethod: 'CASH' }, serverStaff, 'idem-full-concurrent'),
-      service.createInvoice({ orderId: 'ord-1', paymentMethod: 'CASH' }, serverStaff, 'idem-full-concurrent'),
+      service.createInvoice(
+        { orderId: 'ord-1', paymentMethod: 'CASH' },
+        serverStaff,
+        'idem-full-concurrent',
+      ),
+      service.createInvoice(
+        { orderId: 'ord-1', paymentMethod: 'CASH' },
+        serverStaff,
+        'idem-full-concurrent',
+      ),
     ]);
     assert.equal(concurrentA.invoice.id, concurrentB.invoice.id);
     assert.equal(concurrentA.closedSession, true);
@@ -273,8 +292,18 @@ describe('BillingService & Router (TV2)', () => {
 
   it('blocks billing for unserved items (CONFIRMED/PREPARING/READY) and unresolved UNAVAILABLE items', async () => {
     const { service, serverStaff } = createBillingFixture([
-      makeOrderItem({ id: 'item-served', quantity: 1, unitPriceVnd: 30000, status: 'SERVED' }),
-      makeOrderItem({ id: 'item-preparing', quantity: 1, unitPriceVnd: 35000, status: 'PREPARING' }),
+      makeOrderItem({
+        id: 'item-served',
+        quantity: 1,
+        unitPriceVnd: 30000,
+        status: 'SERVED',
+      }),
+      makeOrderItem({
+        id: 'item-preparing',
+        quantity: 1,
+        unitPriceVnd: 35000,
+        status: 'PREPARING',
+      }),
     ]);
 
     await assert.rejects(
@@ -287,7 +316,8 @@ describe('BillingService & Router (TV2)', () => {
           },
           serverStaff,
         ),
-      (err: unknown) => err instanceof ServiceError && err.code === 'INVALID_STATE_TRANSITION',
+      (err: unknown) =>
+        err instanceof ServiceError && err.code === 'INVALID_STATE_TRANSITION',
     );
 
     const partial = await service.createInvoice(
@@ -302,7 +332,12 @@ describe('BillingService & Router (TV2)', () => {
     assert.equal(partial.session.status, 'OPEN');
 
     const unavailableFixture = createBillingFixture([
-      makeOrderItem({ id: 'item-served', quantity: 1, unitPriceVnd: 30000, status: 'SERVED' }),
+      makeOrderItem({
+        id: 'item-served',
+        quantity: 1,
+        unitPriceVnd: 30000,
+        status: 'SERVED',
+      }),
       makeOrderItem({
         id: 'item-unavail',
         quantity: 1,
@@ -323,13 +358,19 @@ describe('BillingService & Router (TV2)', () => {
           serverStaff,
         ),
       (err: unknown) =>
-        err instanceof ServiceError && err.code === 'UNRESOLVED_UNAVAILABLE_ITEMS',
+        err instanceof ServiceError &&
+        err.code === 'UNRESOLVED_UNAVAILABLE_ITEMS',
     );
   });
 
   it('HTTP router enforces SERVER role on POST /api/invoices and serves GET /api/orders/:orderId/invoices', async () => {
     const { service } = createBillingFixture([
-      makeOrderItem({ id: 'item-coffee', quantity: 1, unitPriceVnd: 30000, status: 'SERVED' }),
+      makeOrderItem({
+        id: 'item-coffee',
+        quantity: 1,
+        unitPriceVnd: 30000,
+        status: 'SERVED',
+      }),
       makeOrderItem({
         id: 'item-cancelled',
         quantity: 1,
@@ -346,12 +387,16 @@ describe('BillingService & Router (TV2)', () => {
         res.status(err.statusCode).json(err.toApiError());
         return;
       }
-      res.status(500).json({ code: 'INTERNAL_ERROR', message: 'error' } satisfies ApiError);
+      res
+        .status(500)
+        .json({ code: 'INTERNAL_ERROR', message: 'error' } satisfies ApiError);
     };
     app.use(handleError);
 
     const server = createServer(app);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
     const { port } = server.address() as AddressInfo;
     const baseUrl = `http://127.0.0.1:${port}`;
 

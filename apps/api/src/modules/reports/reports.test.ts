@@ -82,6 +82,7 @@ function createReportsFixture() {
 }
 
 describe('ReportsService & Router (TV2)', () => {
+  process.env.ALLOW_DEV_STAFF_HEADERS = 'true';
   it('TC-15: filters orders by from, to, tableId, and status in Vietnam timezone (+07:00)', async () => {
     const service = createReportsFixture();
 
@@ -109,28 +110,55 @@ describe('ReportsService & Router (TV2)', () => {
   it('TC-16: computes revenue by invoice paidAt (+07:00) and completed orders by final PAID date', async () => {
     const service = createReportsFixture();
 
-    const day2 = await service.getRevenueReport({ from: '2026-10-02', to: '2026-10-02' });
+    const day2 = await service.getRevenueReport({
+      from: '2026-10-02',
+      to: '2026-10-02',
+    });
     assert.equal(day2.timezone, '+07:00');
     assert.equal(day2.totalRevenueVnd, 30000);
     assert.equal(day2.paymentCount, 1);
     assert.equal(day2.completedOrderCount, 0);
 
-    const day3 = await service.getRevenueReport({ from: '2026-10-03', to: '2026-10-03' });
+    const day3 = await service.getRevenueReport({
+      from: '2026-10-03',
+      to: '2026-10-03',
+    });
     assert.equal(day3.totalRevenueVnd, 35000);
     assert.equal(day3.paymentCount, 1);
     assert.equal(day3.completedOrderCount, 1);
 
-    const range = await service.getRevenueReport({ from: '2026-10-01', to: '2026-10-03' });
+    const range = await service.getRevenueReport({
+      from: '2026-10-01',
+      to: '2026-10-03',
+    });
     assert.equal(range.totalRevenueVnd, 65000);
     assert.equal(range.paymentCount, 2);
     assert.equal(range.completedOrderCount, 1);
     assert.deepEqual(range.daily, [
-      { date: '2026-10-01', revenueVnd: 0, paymentCount: 0, completedOrderCount: 0 },
-      { date: '2026-10-02', revenueVnd: 30000, paymentCount: 1, completedOrderCount: 0 },
-      { date: '2026-10-03', revenueVnd: 35000, paymentCount: 1, completedOrderCount: 1 },
+      {
+        date: '2026-10-01',
+        revenueVnd: 0,
+        paymentCount: 0,
+        completedOrderCount: 0,
+      },
+      {
+        date: '2026-10-02',
+        revenueVnd: 30000,
+        paymentCount: 1,
+        completedOrderCount: 0,
+      },
+      {
+        date: '2026-10-03',
+        revenueVnd: 35000,
+        paymentCount: 1,
+        completedOrderCount: 1,
+      },
     ]);
 
-    const empty = await service.getRevenueReport({ from: '2026-11-01', to: '2026-11-02' });
+    const empty = await service.getRevenueReport({
+      from: '2026-11-01',
+      to: '2026-11-02',
+    });
     assert.equal(empty.totalRevenueVnd, 0);
     assert.equal(empty.paymentCount, 0);
     assert.equal(empty.completedOrderCount, 0);
@@ -142,19 +170,25 @@ describe('ReportsService & Router (TV2)', () => {
     await assert.rejects(
       () => service.getRevenueReport({ from: '2026-10-05', to: '2026-10-01' }),
       (err: unknown) =>
-        err instanceof ServiceError && err.statusCode === 400 && err.code === 'VALIDATION_ERROR',
+        err instanceof ServiceError &&
+        err.statusCode === 400 &&
+        err.code === 'VALIDATION_ERROR',
     );
 
     await assert.rejects(
       () => service.getRevenueReport({ from: '2026-02-30', to: '2026-03-01' }),
       (err: unknown) =>
-        err instanceof ServiceError && err.statusCode === 400 && err.code === 'VALIDATION_ERROR',
+        err instanceof ServiceError &&
+        err.statusCode === 400 &&
+        err.code === 'VALIDATION_ERROR',
     );
 
     await assert.rejects(
       () => service.getOrdersReport({ from: '2026-10-05', to: '2026-10-01' }),
       (err: unknown) =>
-        err instanceof ServiceError && err.statusCode === 400 && err.code === 'VALIDATION_ERROR',
+        err instanceof ServiceError &&
+        err.statusCode === 400 &&
+        err.code === 'VALIDATION_ERROR',
     );
   });
 
@@ -168,12 +202,16 @@ describe('ReportsService & Router (TV2)', () => {
         res.status(err.statusCode).json(err.toApiError());
         return;
       }
-      res.status(500).json({ code: 'INTERNAL_ERROR', message: 'error' } satisfies ApiError);
+      res
+        .status(500)
+        .json({ code: 'INTERNAL_ERROR', message: 'error' } satisfies ApiError);
     };
     app.use(handleError);
 
     const server = createServer(app);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
     const { port } = server.address() as AddressInfo;
     const baseUrl = `http://127.0.0.1:${port}`;
 

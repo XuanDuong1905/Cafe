@@ -12,7 +12,11 @@ import type { BillingService } from './service.js';
 function asyncHandler(
   handler: (request: ServiceRequest, response: Response) => Promise<void>,
 ) {
-  return (request: ServiceRequest, response: Response, next: NextFunction): void => {
+  return (
+    request: ServiceRequest,
+    response: Response,
+    next: NextFunction,
+  ): void => {
     void handler(request, response).catch(next);
   };
 }
@@ -38,7 +42,9 @@ export function createBillingRouter(billingService: BillingService): Router {
     '/orders/:orderId/invoices',
     requireStaffRole('SERVER', 'MANAGER'),
     asyncHandler(async (req, res) => {
-      const result = await billingService.listOrderInvoices(String(req.params.orderId ?? ''));
+      const result = await billingService.listOrderInvoices(
+        String(req.params.orderId ?? ''),
+      );
       res.json(result);
     }),
   );

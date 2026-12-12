@@ -1,25 +1,275 @@
-import { useMemo, useState } from 'react';
-import { apiRequest, money, timeAgo, updateOrders, useLiveUpdates, useOrders, type DemoLine } from '../../lib/demo';
-
+import { useState } from 'react';
+import type {
+  OrderInvoicesResponse,
+  PaymentMethod,
+  PosOverviewResponse,
+} from '@cafe/contracts';
+import { apiRequest, money, timeAgo } from '../../lib/api';
+import { useAction, useResource } from '../../lib/hooks';
+import { useRealtime } from '../../lib/socket';
 export function POS() {
-  useLiveUpdates(); const orders = useOrders();
-  const [selected, setSelected] = useState('ORD-1024'); const [payQty, setPayQty] = useState<Record<string, number>>({});
-  const [method, setMethod] = useState('CASH'); const [message, setMessage] = useState('');
-  const active = orders.find(o => o.id === selected) || orders[0];
-  const pending = orders.filter(o => o.status === 'PENDING');
-  const ready = orders.flatMap(o => o.lines.filter(l => l.status === 'READY').map(l => ({ ...l, order: o })));
-  const payable = useMemo(() => active?.lines.reduce((sum, line) => sum + Math.max(0, line.qty - line.paidQty) * line.price, 0) || 0, [active]);
-  const total = active?.lines.reduce((sum, l) => sum + (l.status === 'CANCELLED' ? 0 : l.qty * l.price), 0) || 0;
-  const paid = active?.lines.reduce((sum, l) => sum + l.paidQty * l.price, 0) || 0;
-  const patchLine = (lineId: string, patch: Partial<DemoLine>) => updateOrders(all => all.map(o => o.id !== active?.id ? o : { ...o, lines: o.lines.map(l => l.id === lineId ? { ...l, ...patch } : l) }));
-  const approve = (id: string) => { void apiRequest(`/api/orders/${id}/approve`, { method: 'POST' }).catch(() => undefined); updateOrders(all => all.map(o => o.id === id ? { ...o, status: 'OPEN', lines: o.lines.map(l => ({ ...l, status: 'CONFIRMED' as const })) } : o)); setSelected(id); setMessage(`Đã duyệt ${id} trong dữ liệu demo. API thật cần xác nhận transaction từ máy chủ.`); };
-  const markServed = (lineId: string) => { void apiRequest(`/api/order-items/${lineId}/served`, { method: 'POST' }).catch(() => undefined); patchLine(lineId, { status: 'SERVED' }); setMessage('Đã cập nhật trạng thái giao món (demo).'); };
-  const collect = () => { if (!active) return; const allocations = active.lines.filter(l => (payQty[l.id] ?? 0) > 0).map(l => ({ itemId: l.id, quantity: payQty[l.id] })); void apiRequest('/api/invoices', { method: 'POST', body: JSON.stringify({ orderId: active.id, method, allocations }) }).catch(() => undefined); const updated = active.lines.map(l => { const q = Math.min(Math.max(0, payQty[l.id] ?? 0), l.qty - l.paidQty); return { ...l, paidQty: l.paidQty + q }; }); const fullyPaid = updated.every(l => l.status === 'CANCELLED' || l.paidQty >= l.qty); updateOrders(all => all.map(o => o.id === active.id ? { ...o, lines: updated, status: fullyPaid ? 'PAID' : 'OPEN' } : o)); setPayQty({}); setMessage(`Đã ghi nhận ${method === 'CASH' ? 'tiền mặt' : 'chuyển khoản'} trong dữ liệu demo: ${money(updated.reduce((s,l) => s + l.price * l.paidQty,0) - paid)}.`); };
-  return <div className="staff-layout"><header className="staff-heading"><div><span className="eyebrow">SERVICE DESK · POS</span><h1>Điều phối phục vụ</h1><p>Tiếp nhận yêu cầu, giao món và quản lý thanh toán tại bàn.</p></div><span className="staff-status"><i/> Đang hoạt động · Demo</span></header>
-    {message && <div className="notice"><span>{message}</span><button onClick={() => setMessage('')}>×</button></div>}
-    <div className="stats-row"><div className="stat-card"><span>Chờ duyệt</span><b>{pending.length.toString().padStart(2,'0')}</b><small>Yêu cầu mới</small></div><div className="stat-card"><span>Chờ giao</span><b>{ready.length.toString().padStart(2,'0')}</b><small>Món đã pha xong</small></div><div className="stat-card"><span>Đơn đang mở</span><b>{orders.filter(o => o.status === 'OPEN').length.toString().padStart(2,'0')}</b><small>Đang phục vụ</small></div><div className="stat-card"><span>Doanh thu demo</span><b>{money(paid)}</b><small>Đã thu trong đơn chọn</small></div></div>
-    <div className="pos-columns"><section className="panel"><div className="panel-title"><div><h2>Yêu cầu cần duyệt</h2><p>Kiểm tra bàn có khách thực trước khi duyệt.</p></div><span className="count-pill">{pending.length}</span></div>{pending.length ? pending.map(o => <div className="request-card" key={o.id}><div className="request-top"><strong>{o.table}</strong><span>{timeAgo(o.createdAt)}</span></div><p>{o.lines.map(l => `${l.name} × ${l.qty}`).join(' · ')}</p><small>{o.id}</small><button className="primary-button full" onClick={() => approve(o.id)}>Duyệt yêu cầu →</button></div>) : <div className="empty-state">Không có yêu cầu chờ duyệt.</div>}
-      <div className="panel-title spaced"><div><h2>Món chờ giao</h2><p>Chỉ xác nhận sau khi đã giao đúng bàn.</p></div><span className="count-pill">{ready.length}</span></div>{ready.map(l => <div className="ready-row" key={l.id}><div><b>{l.order.table} · {l.name}</b><small>{l.qty} phần · {l.order.id}</small></div><button className="outline-button" onClick={() => { setSelected(l.order.id); markServed(l.id); }}>Đã giao</button></div>)}{!ready.length && <div className="empty-state compact">Chưa có món đã pha xong.</div>}</section>
-      <section className="panel"><div className="panel-title"><div><h2>Chi tiết đơn hàng</h2><p>Chọn đơn để xem món và lập hóa đơn riêng.</p></div></div><div className="order-picker">{orders.filter(o => o.status !== 'PENDING').map(o => <button key={o.id} className={active?.id === o.id ? 'selected' : ''} onClick={() => setSelected(o.id)}>{o.table}<small>{o.id}</small></button>)}</div>{active ? <><div className="order-meta"><div><span>Mã đơn</span><b>{active.id}</b></div><div><span>Bàn</span><b>{active.table}</b></div><div><span>Trạng thái</span><b>{active.status === 'PAID' ? 'Đã thanh toán' : 'Đang mở'}</b></div></div><div className="bill-lines">{active.lines.map(l => <div className="bill-line" key={l.id}><div className="bill-description"><b>{l.name}</b><small>{l.qty} × {money(l.price)} · {l.note || 'Không ghi chú'} · {l.status}</small></div><div className="bill-amount">{money(l.price * l.qty)}{l.status === 'SERVED' && l.paidQty < l.qty && <label className="pay-quantity">Thu SL <input type="number" min={0} max={l.qty-l.paidQty} value={payQty[l.id] ?? 0} onChange={e => setPayQty(p => ({ ...p, [l.id]: Math.min(l.qty-l.paidQty, Math.max(0, Number(e.target.value))) }))}/></label>}</div></div>)}</div><div className="bill-summary"><div><span>Tổng đơn</span><b>{money(total)}</b></div><div><span>Đã thanh toán</span><b>{money(paid)}</b></div><div className="due"><span>Còn phải thu</span><strong>{money(payable)}</strong></div></div><div className="payment-controls"><label>Phương thức<select value={method} onChange={e => setMethod(e.target.value)}><option value="CASH">Tiền mặt</option><option value="TRANSFER">Chuyển khoản</option></select></label><button className="primary-button" disabled={!active.lines.some(l => l.status === 'SERVED' && l.qty > l.paidQty && (payQty[l.id] ?? 0) > 0) || active.lines.some(l => l.status === 'UNAVAILABLE')} onClick={collect}>Ghi nhận thanh toán</button></div><small className="muted-note">Demo UI: chưa tạo hóa đơn hoặc ghi nhận khoản thu trong PostgreSQL.</small></> : <div className="empty-state">Chọn một đơn hàng để xem chi tiết.</div>}</section></div>
-  </div>;
+  const resource = useResource<PosOverviewResponse>(
+    '/api/service/pos/overview',
+  );
+  const action = useAction(resource.reload);
+  const live = useRealtime({ room: 'pos' }, () => {
+    void resource.reload();
+  });
+  const [selected, setSelected] = useState('');
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [method, setMethod] = useState<PaymentMethod>('CASH');
+  const [invoices, setInvoices] = useState<OrderInvoicesResponse | null>(null);
+  const data = resource.data;
+  const order =
+    data?.openOrders.find((order) => order.id === selected) ||
+    data?.openOrders[0];
+  const mutate = (path: string, body: object = {}) =>
+    action.run(() =>
+      apiRequest(path, { method: 'POST', body: JSON.stringify(body) }),
+    );
+  return (
+    <div>
+      <div className="page-heading">
+        <h1>Phục vụ · POS</h1>
+        <span role="status">{live}</span>
+      </div>
+      {(resource.error || action.error) && (
+        <p role="alert" className="notice error">
+          {resource.error || action.error}
+        </p>
+      )}
+      {action.message && (
+        <p role="status" className="notice success">
+          {action.message}
+        </p>
+      )}
+      <div className="stats-row">
+        <div className="stat-card">
+          <span>Chờ duyệt</span>
+          <b>{data?.pendingRequests.length || 0}</b>
+        </div>
+        <div className="stat-card">
+          <span>Đơn đang mở</span>
+          <b>{data?.openOrders.length || 0}</b>
+        </div>
+        <div className="stat-card">
+          <span>Bàn trống</span>
+          <b>
+            {data?.tables.filter((table) => table.status === 'EMPTY').length ||
+              0}
+          </b>
+        </div>
+      </div>
+      <section className="panel">
+        <h2>Yêu cầu chờ duyệt</h2>
+        {data?.pendingRequests.length === 0 && <p>Chưa có yêu cầu mới.</p>}
+        {data?.pendingRequests.map((request) => (
+          <article className="customer-order-line" key={request.id}>
+            <div>
+              <b>
+                {request.tableCode} · {request.id}
+              </b>
+              <p>
+                {request.items
+                  .map((item) => `${item.name} × ${item.quantity}`)
+                  .join(', ')}
+              </p>
+              <small>
+                {timeAgo(request.createdAt)} · {money(request.totalVnd)}
+              </small>
+            </div>
+            <div className="inline-actions">
+              <button
+                disabled={action.busy}
+                className="primary-button"
+                onClick={() => void mutate(`/api/orders/${request.id}/approve`)}
+              >
+                Duyệt yêu cầu
+              </button>
+              <button
+                disabled={action.busy}
+                onClick={() => void mutate(`/api/orders/${request.id}/cancel`)}
+              >
+                Từ chối
+              </button>
+            </div>
+          </article>
+        ))}
+      </section>
+      <section className="panel">
+        <h2>Đơn đang phục vụ</h2>
+        <div className="order-picker">
+          {data?.openOrders.map((item) => (
+            <button
+              className={order?.id === item.id ? 'selected' : ''}
+              key={item.id}
+              onClick={() => {
+                setSelected(item.id);
+                setQuantities({});
+                setInvoices(null);
+              }}
+            >
+              {item.tableCode}
+              <small>{item.id}</small>
+            </button>
+          ))}
+        </div>
+        {order ? (
+          <>
+            <h3>
+              {order.tableCode} · {order.id}
+            </h3>
+            {order.items.map((item) => (
+              <div className="bill-line" key={item.id}>
+                <div>
+                  <b>
+                    {item.name} × {item.quantity}
+                  </b>
+                  <p>
+                    {item.status} · {item.note} {item.unavailableReason}
+                  </p>
+                  <small>
+                    Đã trả {item.paidQuantity}/{item.quantity} ·{' '}
+                    {money(item.unitPriceVnd)}
+                  </small>
+                </div>
+                <div>
+                  {item.status === 'READY' && (
+                    <button
+                      disabled={action.busy}
+                      onClick={() =>
+                        void mutate(`/api/order-items/${item.id}/served`)
+                      }
+                    >
+                      Xác nhận giao
+                    </button>
+                  )}
+                  {item.status === 'SERVED' &&
+                    item.paidQuantity < item.quantity && (
+                      <label>
+                        Thu số lượng
+                        <input
+                          aria-label={`Thu số lượng ${item.name}`}
+                          type="number"
+                          min={0}
+                          max={item.quantity - item.paidQuantity}
+                          value={quantities[item.id] || 0}
+                          onChange={(event) =>
+                            setQuantities((old) => ({
+                              ...old,
+                              [item.id]: Math.min(
+                                item.quantity - item.paidQuantity,
+                                Math.max(
+                                  0,
+                                  Math.floor(Number(event.target.value)),
+                                ),
+                              ),
+                            }))
+                          }
+                        />
+                      </label>
+                    )}
+                </div>
+              </div>
+            ))}
+            <p>
+              Tổng: {money(order.totalVnd)} · Đã thu: {money(order.paidVnd)} ·
+              Còn lại: <b>{money(order.remainingVnd)}</b>
+            </p>
+            <div className="payment-controls">
+              <label>
+                Phương thức
+                <select
+                  value={method}
+                  onChange={(event) =>
+                    setMethod(event.target.value as PaymentMethod)
+                  }
+                >
+                  <option value="CASH">Tiền mặt</option>
+                  <option value="BANK_TRANSFER">Chuyển khoản</option>
+                </select>
+              </label>
+              <button
+                className="primary-button"
+                disabled={
+                  action.busy ||
+                  order.items.some((item) => item.status === 'UNAVAILABLE') ||
+                  !order.items.some(
+                    (item) =>
+                      item.status === 'SERVED' &&
+                      (quantities[item.id] || 0) > 0,
+                  )
+                }
+                onClick={() =>
+                  void action.run(async () => {
+                    await apiRequest('/api/invoices', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        orderId: order.id,
+                        paymentMethod: method,
+                        allocations: order.items
+                          .filter(
+                            (item) =>
+                              item.status === 'SERVED' &&
+                              (quantities[item.id] || 0) > 0,
+                          )
+                          .map((item) => ({
+                            orderItemId: item.id,
+                            quantity: quantities[item.id],
+                          })),
+                      }),
+                    });
+                    setQuantities({});
+                  }, 'Đã ghi nhận thanh toán.')
+                }
+              >
+                Thu phần đã chọn
+              </button>
+              <button
+                disabled={
+                  action.busy ||
+                  order.items.some((item) => item.status !== 'CANCELLED')
+                }
+                onClick={() =>
+                  void mutate(`/api/sessions/${order.sessionId}/close-empty`)
+                }
+              >
+                Đóng lượt rỗng / toàn món hủy
+              </button>
+              <button
+                disabled={action.busy}
+                onClick={() =>
+                  void action.run(
+                    async () =>
+                      setInvoices(
+                        await apiRequest<OrderInvoicesResponse>(
+                          `/api/orders/${order.id}/invoices`,
+                        ),
+                      ),
+                    'Đã tải hóa đơn.',
+                  )
+                }
+              >
+                Xem hóa đơn
+              </button>
+            </div>
+            {invoices?.orderId === order.id && (
+              <div>
+                <h3>Hóa đơn đã thu</h3>
+                {invoices.invoices.map((invoice) => (
+                  <p key={invoice.id}>
+                    {invoice.id} · {money(invoice.totalVnd)} ·{' '}
+                    {invoice.paymentMethod} ·{' '}
+                    {new Date(invoice.paidAt).toLocaleString('vi-VN')}
+                  </p>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <p>Chưa có đơn đang phục vụ.</p>
+        )}
+      </section>
+    </div>
+  );
 }

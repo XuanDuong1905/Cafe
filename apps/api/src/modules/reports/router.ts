@@ -12,13 +12,19 @@ import type { ReportsService } from './service.js';
 function asyncHandler(
   handler: (request: ServiceRequest, response: Response) => Promise<void>,
 ) {
-  return (request: ServiceRequest, response: Response, next: NextFunction): void => {
+  return (
+    request: ServiceRequest,
+    response: Response,
+    next: NextFunction,
+  ): void => {
     void handler(request, response).catch(next);
   };
 }
 
 function readQueryString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+  return typeof value === 'string' && value.trim().length > 0
+    ? value.trim()
+    : undefined;
 }
 
 export function createReportsRouter(reportsService: ReportsService): Router {

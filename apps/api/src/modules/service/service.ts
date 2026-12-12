@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import type {
   AddOrderItemsBody,
@@ -35,6 +35,7 @@ import {
 import type {
   CreateOrderItemRecordInput,
   ServiceRepository,
+  ServiceTransaction,
 } from './repository.js';
 
 export interface ServiceFlowOptions {
@@ -56,7 +57,8 @@ export class ServiceFlow {
     this.repository = options.repository;
     this.pendingStore = options.pendingStore;
     this.publisher = options.publisher ?? NOOP_SERVICE_EVENT_PUBLISHER;
-    this.pendingTtlSeconds = options.pendingTtlSeconds ?? DEFAULT_PENDING_TTL_SECONDS;
+    this.pendingTtlSeconds =
+      options.pendingTtlSeconds ?? DEFAULT_PENDING_TTL_SECONDS;
     this.now = options.now ?? (() => Date.now());
   }
 
@@ -75,7 +77,11 @@ export class ServiceFlow {
 
     const table = await this.repository.findTableByQrCode(normalizedQr);
     if (!table) {
-      throw new ServiceError(404, 'INVALID_QR', 'Không tìm thấy bàn tương ứng với mã QR.');
+      throw new ServiceError(
+        404,
+        'INVALID_QR',
+        'Không tìm thấy bàn tương ứng với mã QR.',
+      );
     }
 
     if (table.operationalStatus !== 'ACTIVE') {
@@ -86,7 +92,9 @@ export class ServiceFlow {
       );
     }
 
-    const openSession = await this.repository.findOpenSessionByTableId(table.id);
+    const openSession = await this.repository.findOpenSessionByTableId(
+      table.id,
+    );
     if (!openSession) {
       return {
         table,
@@ -98,9 +106,12 @@ export class ServiceFlow {
     }
 
     if (sessionToken) {
-      const access = await this.repository.findSessionAccessByToken(sessionToken);
+      const access =
+        await this.repository.findSessionAccessByToken(sessionToken);
       if (access && access.sessionId === openSession.id) {
-        const order = await this.repository.findOrderBySessionId(openSession.id);
+        const order = await this.repository.findOrderBySessionId(
+          openSession.id,
+        );
         return {
           table,
           hasOpenSession: true,
@@ -128,13 +139,39 @@ export class ServiceFlow {
    *   and emits `order:pending` ONLY to POS (never to KDS).
    * - If table has an open session and caller holds a valid sessionToken: appends directly to the PostgreSQL order.
    */
-  public async createOrder(
+  public createOrder(
+    body: CreateOrderRequestBody,
+    options: { sessionToken?: string; idempotencyKey?: string } = {},
+  ) {
+    return this.withIdempotency(
+      'create',
+      options.idempotencyKey,
+      options.sessionToken || '',
+      body,
+      async (key) => {
+        const table = body?.qrCode
+          ? await this.repository.findTableByQrCode(body.qrCode)
+          : body?.tableId
+            ? await this.repository.findTableById(body.tableId)
+            : null;
+        return this.withLock(
+          table ? REDIS_KEYS.tableLock(table.id) : 'cafe:lock:invalid-table',
+          () => this.createOrderImpl(body, { ...options, idempotencyKey: key }),
+        );
+      },
+    );
+  }
+
+  private async createOrderImpl(
     body: CreateOrderRequestBody,
     options: { sessionToken?: string; idempotencyKey?: string } = {},
   ): Promise<{ statusCode: number; payload: CreateOrderResponse }> {
     const idempotencyKey = options.idempotencyKey?.trim();
     if (idempotencyKey) {
-      const cached = await this.pendingStore.getIdempotencyRecord('create-order', idempotencyKey);
+      const cached = await this.pendingStore.getIdempotencyRecord(
+        'create-order',
+        idempotencyKey,
+      );
       if (cached) {
         return {
           statusCode: cached.statusCode,
@@ -152,7 +189,11 @@ export class ServiceFlow {
         : null;
 
     if (!table) {
-      throw new ServiceError(404, 'INVALID_QR', 'Không tìm thấy bàn hợp lệ để đặt món.');
+      throw new ServiceError(
+        404,
+        'INVALID_QR',
+        'Không tìm thấy bàn hợp lệ để đặt món.',
+      );
     }
 
     if (table.operationalStatus !== 'ACTIVE') {
@@ -163,11 +204,18 @@ export class ServiceFlow {
       );
     }
 
-    const resolvedItems = await this.resolveAndValidateMenuItems(validatedInputs, true);
-    const openSession = await this.repository.findOpenSessionByTableId(table.id);
+    const resolvedItems = await this.resolveAndValidateMenuItems(
+      validatedInputs,
+      true,
+    );
+    const openSession = await this.repository.findOpenSessionByTableId(
+      table.id,
+    );
 
     if (openSession && options.sessionToken) {
-      const access = await this.repository.findSessionAccessByToken(options.sessionToken);
+      const access = await this.repository.findSessionAccessByToken(
+        options.sessionToken,
+      );
       if (!access || access.sessionId !== openSession.id) {
         throw new ServiceError(
           403,
@@ -176,27 +224,31 @@ export class ServiceFlow {
         );
       }
 
-      const updatedOrder = await this.repository.runInTransaction(async (tx) => {
-        const existingOrder = await tx.findOrderBySessionId(openSession.id);
-        if (!existingOrder) {
-          return tx.createOrder({
-            sessionId: openSession.id,
-            tableId: table.id,
-            tableCode: table.code,
-            items: resolvedItems,
-          });
-        }
+      const updatedOrder = await this.commitReceipt(
+        idempotencyKey ? `create:${idempotencyKey}` : undefined,
+        JSON.stringify(body),
+        async (tx) => {
+          const existingOrder = await tx.findOrderBySessionId(openSession.id);
+          if (!existingOrder) {
+            return tx.createOrder({
+              sessionId: openSession.id,
+              tableId: table.id,
+              tableCode: table.code,
+              items: resolvedItems,
+            });
+          }
 
-        if (existingOrder.status !== 'OPEN') {
-          throw new ServiceError(
-            409,
-            'ORDER_LOCKED_FOR_PAYMENT',
-            'Đơn đang chờ thanh toán hoặc đã kết thúc, không thể gọi thêm món.',
-          );
-        }
+          if (existingOrder.status !== 'OPEN') {
+            throw new ServiceError(
+              409,
+              'ORDER_LOCKED_FOR_PAYMENT',
+              'Đơn đang chờ thanh toán hoặc đã kết thúc, không thể gọi thêm món.',
+            );
+          }
 
-        return tx.addOrderItems(existingOrder.id, resolvedItems);
-      });
+          return tx.addOrderItems(existingOrder.id, resolvedItems);
+        },
+      );
 
       this.publisher.emitOrderUpdated({
         order: updatedOrder,
@@ -204,13 +256,20 @@ export class ServiceFlow {
         notifyKds: true,
       });
 
-      const payload: CreateOrderResponse = { mode: 'DIRECT_ORDER', order: updatedOrder };
+      const payload: CreateOrderResponse = {
+        mode: 'DIRECT_ORDER',
+        order: updatedOrder,
+      };
       if (idempotencyKey) {
-        await this.pendingStore.saveIdempotencyRecord('create-order', idempotencyKey, {
-          statusCode: 201,
-          body: payload,
-          createdAt: new Date(this.now()).toISOString(),
-        });
+        await this.pendingStore.saveIdempotencyRecord(
+          'create-order',
+          idempotencyKey,
+          {
+            statusCode: 201,
+            body: payload,
+            createdAt: new Date(this.now()).toISOString(),
+          },
+        );
       }
 
       return { statusCode: 201, payload };
@@ -218,7 +277,9 @@ export class ServiceFlow {
 
     // If caller supplied a stale sessionToken while table has no open session, reject per TC-11.
     if (!openSession && options.sessionToken) {
-      const access = await this.repository.findSessionAccessByToken(options.sessionToken);
+      const access = await this.repository.findSessionAccessByToken(
+        options.sessionToken,
+      );
       if (!access) {
         throw new ServiceError(
           403,
@@ -231,14 +292,16 @@ export class ServiceFlow {
     const nowMs = this.now();
     const requestId = `REQ-${randomUUID().slice(0, 8).toUpperCase()}`;
     const pendingToken = `pt_${randomBytes(16).toString('hex')}`;
-    const pendingItems: PendingOrderItemDto[] = resolvedItems.map((item, idx) => ({
-      id: `PIT-${idx + 1}-${randomUUID().slice(0, 6).toUpperCase()}`,
-      menuItemId: item.menuItemId,
-      name: item.name,
-      quantity: item.quantity,
-      unitPriceVnd: item.unitPriceVnd,
-      note: item.note,
-    }));
+    const pendingItems: PendingOrderItemDto[] = resolvedItems.map(
+      (item, idx) => ({
+        id: `PIT-${idx + 1}-${randomUUID().slice(0, 6).toUpperCase()}`,
+        menuItemId: item.menuItemId,
+        name: item.name,
+        quantity: item.quantity,
+        unitPriceVnd: item.unitPriceVnd,
+        note: item.note,
+      }),
+    );
 
     const totalVnd = pendingItems.reduce(
       (sum, item) => sum + item.quantity * item.unitPriceVnd,
@@ -271,11 +334,15 @@ export class ServiceFlow {
     };
 
     if (idempotencyKey) {
-      await this.pendingStore.saveIdempotencyRecord('create-order', idempotencyKey, {
-        statusCode: 202,
-        body: payload,
-        createdAt: new Date(nowMs).toISOString(),
-      });
+      await this.pendingStore.saveIdempotencyRecord(
+        'create-order',
+        idempotencyKey,
+        {
+          statusCode: 202,
+          body: payload,
+          createdAt: new Date(nowMs).toISOString(),
+        },
+      );
     }
 
     return { statusCode: 202, payload };
@@ -290,7 +357,11 @@ export class ServiceFlow {
   ): Promise<OrderDto> {
     const order = await this.repository.findOrderById(orderId);
     if (!order) {
-      throw new ServiceError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng.');
+      throw new ServiceError(
+        404,
+        'ORDER_NOT_FOUND',
+        'Không tìm thấy đơn hàng.',
+      );
     }
 
     if (actor.staff) {
@@ -298,7 +369,9 @@ export class ServiceFlow {
     }
 
     if (actor.sessionToken) {
-      const access = await this.repository.findSessionAccessByToken(actor.sessionToken);
+      const access = await this.repository.findSessionAccessByToken(
+        actor.sessionToken,
+      );
       if (access && access.sessionId === order.sessionId) {
         return order;
       }
@@ -314,7 +387,16 @@ export class ServiceFlow {
   /**
    * QD-07: Cancel a PENDING request stored in Redis before SERVER approves it.
    */
-  public async cancelPendingRequest(
+  public cancelPendingRequest(
+    requestId: string,
+    actor: { pendingToken?: string; staff?: StaffUserContext },
+  ) {
+    return this.withLock(REDIS_KEYS.approveLock(requestId), () =>
+      this.cancelPendingRequestImpl(requestId, actor),
+    );
+  }
+
+  private async cancelPendingRequestImpl(
     requestId: string,
     actor: { pendingToken?: string; staff?: StaffUserContext },
   ): Promise<CancelPendingRequestResponse> {
@@ -328,7 +410,9 @@ export class ServiceFlow {
     }
 
     const isServer = actor.staff?.role === 'SERVER';
-    const isOwner = Boolean(actor.pendingToken && actor.pendingToken === stored.pendingToken);
+    const isOwner = Boolean(
+      actor.pendingToken && actor.pendingToken === stored.pendingToken,
+    );
     if (!isServer && !isOwner) {
       throw new ServiceError(
         403,
@@ -337,7 +421,10 @@ export class ServiceFlow {
       );
     }
 
-    await this.pendingStore.deletePendingRequest(stored.request.id, stored.request.tableId);
+    await this.pendingStore.deletePendingRequest(
+      stored.request.id,
+      stored.request.tableId,
+    );
     return {
       request: {
         ...stored.request,
@@ -359,19 +446,35 @@ export class ServiceFlow {
     idempotencyKey?: string,
   ): Promise<ApproveOrderResponse> {
     if (staff.role !== 'SERVER') {
-      throw new ServiceError(403, 'FORBIDDEN', 'Chỉ nhân viên phục vụ mới được duyệt yêu cầu.');
+      throw new ServiceError(
+        403,
+        'FORBIDDEN',
+        'Chỉ nhân viên phục vụ mới được duyệt yêu cầu.',
+      );
     }
+
+    const previousApproval = await this.repository.getReceipt(
+      `approved:${requestId}`,
+    );
+    if (previousApproval)
+      return previousApproval.result as ApproveOrderResponse;
 
     const idemKey = idempotencyKey?.trim();
     if (idemKey) {
-      const cached = await this.pendingStore.getIdempotencyRecord('approve-order', idemKey);
+      const cached = await this.pendingStore.getIdempotencyRecord(
+        `approve-order:${requestId}:${staff.id}`,
+        idemKey,
+      );
       if (cached) {
         return cached.body as ApproveOrderResponse;
       }
     }
 
     const approveLockKey = REDIS_KEYS.approveLock(requestId);
-    const approveLockToken = await this.pendingStore.acquireLock(approveLockKey, 10_000);
+    const approveLockToken = await this.pendingStore.acquireLock(
+      approveLockKey,
+      60_000,
+    );
     if (!approveLockToken) {
       throw new ServiceError(
         409,
@@ -394,7 +497,10 @@ export class ServiceFlow {
       }
 
       tableLockKey = REDIS_KEYS.tableLock(stored.request.tableId);
-      tableLockToken = await this.pendingStore.acquireLock(tableLockKey, 10_000);
+      tableLockToken = await this.pendingStore.acquireLock(
+        tableLockKey,
+        60_000,
+      );
       if (!tableLockToken) {
         throw new ServiceError(
           409,
@@ -427,42 +533,40 @@ export class ServiceFlow {
         );
       }
 
-      const itemsToCommit: CreateOrderItemRecordInput[] = stored.request.items.map((item) => ({
-        menuItemId: item.menuItemId,
-        name: item.name,
-        quantity: item.quantity,
-        unitPriceVnd: item.unitPriceVnd, // Locked price from submission (QD-05)
-        note: item.note,
-      }));
+      const itemsToCommit: CreateOrderItemRecordInput[] =
+        stored.request.items.map((item) => ({
+          menuItemId: item.menuItemId,
+          name: item.name,
+          quantity: item.quantity,
+          unitPriceVnd: item.unitPriceVnd, // Locked price from submission (QD-05)
+          note: item.note,
+        }));
 
       // PostgreSQL transaction: if this throws, Redis pending data is NOT deleted and NO event is emitted (TC-19).
-      const committed = await this.repository.runInTransaction(async (tx) => {
-        const table = await tx.findTableById(stored.request.tableId);
-        if (!table) {
-          throw new ServiceError(404, 'INVALID_QR', 'Không tìm thấy bàn.');
-        }
-        if (table.operationalStatus !== 'ACTIVE') {
-          throw new ServiceError(403, 'TABLE_INACTIVE', 'Bàn đã ngừng phục vụ.');
-        }
+      const committed = await this.commitReceipt(
+        `approved:${requestId}`,
+        this.digest(stored.pendingToken),
+        async (tx) => {
+          const table = await tx.findTableById(stored.request.tableId);
+          if (!table) {
+            throw new ServiceError(404, 'INVALID_QR', 'Không tìm thấy bàn.');
+          }
+          if (table.operationalStatus !== 'ACTIVE') {
+            throw new ServiceError(
+              403,
+              'TABLE_INACTIVE',
+              'Bàn đã ngừng phục vụ.',
+            );
+          }
 
-        let session = await tx.findOpenSessionByTableId(table.id);
-        let order: OrderDto;
+          let session = await tx.findOpenSessionByTableId(table.id);
+          let order: OrderDto;
 
-        if (!session) {
-          session = await tx.createSession({
-            tableId: table.id,
-            openedByStaffId: staff.id,
-          });
-          order = await tx.createOrder({
-            sessionId: session.id,
-            tableId: table.id,
-            tableCode: table.code,
-            items: itemsToCommit,
-          });
-        } else {
-          // TC-05: Second guest at same table merges into the existing open order.
-          const existingOrder = await tx.findOrderBySessionId(session.id);
-          if (!existingOrder) {
+          if (!session) {
+            session = await tx.createSession({
+              tableId: table.id,
+              openedByStaffId: staff.id,
+            });
             order = await tx.createOrder({
               sessionId: session.id,
               tableId: table.id,
@@ -470,23 +574,37 @@ export class ServiceFlow {
               items: itemsToCommit,
             });
           } else {
-            if (existingOrder.status !== 'OPEN') {
-              throw new ServiceError(
-                409,
-                'ORDER_LOCKED_FOR_PAYMENT',
-                'Đơn hiện tại của bàn đang chờ thanh toán, không thể gộp thêm món.',
-              );
+            // TC-05: Second guest at same table merges into the existing open order.
+            const existingOrder = await tx.findOrderBySessionId(session.id);
+            if (!existingOrder) {
+              order = await tx.createOrder({
+                sessionId: session.id,
+                tableId: table.id,
+                tableCode: table.code,
+                items: itemsToCommit,
+              });
+            } else {
+              if (existingOrder.status !== 'OPEN') {
+                throw new ServiceError(
+                  409,
+                  'ORDER_LOCKED_FOR_PAYMENT',
+                  'Đơn hiện tại của bàn đang chờ thanh toán, không thể gộp thêm món.',
+                );
+              }
+              order = await tx.addOrderItems(existingOrder.id, itemsToCommit);
             }
-            order = await tx.addOrderItems(existingOrder.id, itemsToCommit);
           }
-        }
 
-        const access = await tx.createSessionAccess(session.id);
-        return { session, order, sessionToken: access.token };
-      });
+          const access = await tx.createSessionAccess(session.id);
+          return { session, order, sessionToken: access.token };
+        },
+      );
 
       // ONLY after PostgreSQL commit succeeds: remove Redis pending entry & emit events (QD-12, TC-19).
-      await this.pendingStore.deletePendingRequest(stored.request.id, stored.request.tableId);
+      await this.pendingStore.deletePendingRequest(
+        stored.request.id,
+        stored.request.tableId,
+      );
 
       const response: ApproveOrderResponse = {
         session: committed.session,
@@ -494,12 +612,26 @@ export class ServiceFlow {
         sessionToken: committed.sessionToken,
       };
 
-      if (idemKey) {
-        await this.pendingStore.saveIdempotencyRecord('approve-order', idemKey, {
+      await this.pendingStore.saveIdempotencyRecord(
+        'approved-request',
+        stored.request.id,
+        {
           statusCode: 200,
-          body: response,
+          body: { pendingToken: stored.pendingToken, response },
           createdAt: new Date(this.now()).toISOString(),
-        });
+        },
+      );
+
+      if (idemKey) {
+        await this.pendingStore.saveIdempotencyRecord(
+          `approve-order:${requestId}:${staff.id}`,
+          idemKey,
+          {
+            statusCode: 200,
+            body: response,
+            createdAt: new Date(this.now()).toISOString(),
+          },
+        );
       }
 
       this.publisher.emitOrderConfirmed({
@@ -526,14 +658,43 @@ export class ServiceFlow {
    * CN-03 / QD-05 / QD-06 / QD-10 / TC-02 / TC-04 / TC-09 / TC-11:
    * Add new items directly into an OPEN order using current menu prices (separate lines).
    */
-  public async addItemsToOrder(
+  public addItemsToOrder(
+    orderId: string,
+    body: AddOrderItemsBody,
+    options: { sessionToken?: string; idempotencyKey?: string } = {},
+  ) {
+    return this.withIdempotency(
+      `add:${orderId}`,
+      options.idempotencyKey,
+      options.sessionToken || '',
+      body,
+      async (key) => {
+        const order = await this.repository.findOrderById(orderId);
+        return this.withLock(
+          order
+            ? REDIS_KEYS.tableLock(order.tableId)
+            : 'cafe:lock:invalid-order',
+          () =>
+            this.addItemsToOrderImpl(orderId, body, {
+              ...options,
+              idempotencyKey: key,
+            }),
+        );
+      },
+    );
+  }
+
+  private async addItemsToOrderImpl(
     orderId: string,
     body: AddOrderItemsBody,
     options: { sessionToken?: string; idempotencyKey?: string } = {},
   ): Promise<OrderDto> {
     const idemKey = options.idempotencyKey?.trim();
     if (idemKey) {
-      const cached = await this.pendingStore.getIdempotencyRecord('add-order-items', idemKey);
+      const cached = await this.pendingStore.getIdempotencyRecord(
+        'add-order-items',
+        idemKey,
+      );
       if (cached) {
         return cached.body as OrderDto;
       }
@@ -543,7 +704,11 @@ export class ServiceFlow {
 
     const existingOrder = await this.repository.findOrderById(orderId);
     if (!existingOrder) {
-      throw new ServiceError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng.');
+      throw new ServiceError(
+        404,
+        'ORDER_NOT_FOUND',
+        'Không tìm thấy đơn hàng.',
+      );
     }
 
     if (!options.sessionToken) {
@@ -554,7 +719,9 @@ export class ServiceFlow {
       );
     }
 
-    const access = await this.repository.findSessionAccessByToken(options.sessionToken);
+    const access = await this.repository.findSessionAccessByToken(
+      options.sessionToken,
+    );
     if (!access || access.sessionId !== existingOrder.sessionId) {
       throw new ServiceError(
         403,
@@ -563,9 +730,15 @@ export class ServiceFlow {
       );
     }
 
-    const session = await this.repository.findSessionById(existingOrder.sessionId);
+    const session = await this.repository.findSessionById(
+      existingOrder.sessionId,
+    );
     if (!session || session.status !== 'OPEN') {
-      throw new ServiceError(409, 'SESSION_CLOSED', 'Lượt phục vụ đã kết thúc.');
+      throw new ServiceError(
+        409,
+        'SESSION_CLOSED',
+        'Lượt phục vụ đã kết thúc.',
+      );
     }
 
     if (existingOrder.status !== 'OPEN') {
@@ -576,30 +749,45 @@ export class ServiceFlow {
       );
     }
 
-    const resolvedItems = await this.resolveAndValidateMenuItems(validatedInputs, true);
+    const resolvedItems = await this.resolveAndValidateMenuItems(
+      validatedInputs,
+      true,
+    );
 
-    const updatedOrder = await this.repository.runInTransaction(async (tx) => {
-      const latestOrder = await tx.findOrderById(orderId);
-      if (!latestOrder) {
-        throw new ServiceError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng.');
-      }
-      if (latestOrder.status !== 'OPEN') {
-        throw new ServiceError(
-          409,
-          'ORDER_LOCKED_FOR_PAYMENT',
-          'Đơn đang chờ thanh toán hoặc đã kết thúc, không thể gọi thêm món.',
-        );
-      }
+    const updatedOrder = await this.commitReceipt(
+      idemKey ? `add:${idemKey}` : undefined,
+      JSON.stringify(body),
+      async (tx) => {
+        const latestOrder = await tx.findOrderById(orderId);
+        if (!latestOrder) {
+          throw new ServiceError(
+            404,
+            'ORDER_NOT_FOUND',
+            'Không tìm thấy đơn hàng.',
+          );
+        }
+        if (latestOrder.status !== 'OPEN') {
+          throw new ServiceError(
+            409,
+            'ORDER_LOCKED_FOR_PAYMENT',
+            'Đơn đang chờ thanh toán hoặc đã kết thúc, không thể gọi thêm món.',
+          );
+        }
 
-      return tx.addOrderItems(orderId, resolvedItems);
-    });
+        return tx.addOrderItems(orderId, resolvedItems);
+      },
+    );
 
     if (idemKey) {
-      await this.pendingStore.saveIdempotencyRecord('add-order-items', idemKey, {
-        statusCode: 201,
-        body: updatedOrder,
-        createdAt: new Date(this.now()).toISOString(),
-      });
+      await this.pendingStore.saveIdempotencyRecord(
+        'add-order-items',
+        idemKey,
+        {
+          statusCode: 201,
+          body: updatedOrder,
+          createdAt: new Date(this.now()).toISOString(),
+        },
+      );
     }
 
     this.publisher.emitOrderUpdated({
@@ -623,7 +811,11 @@ export class ServiceFlow {
   ): Promise<UpdateOrderItemResponse> {
     const found = await this.repository.findOrderItemById(itemId);
     if (!found || found.order.id !== orderId) {
-      throw new ServiceError(404, 'ORDER_ITEM_NOT_FOUND', 'Không tìm thấy dòng món trong đơn hàng.');
+      throw new ServiceError(
+        404,
+        'ORDER_ITEM_NOT_FOUND',
+        'Không tìm thấy dòng món trong đơn hàng.',
+      );
     }
 
     let actorType: 'CUSTOMER' | 'STAFF';
@@ -640,7 +832,9 @@ export class ServiceFlow {
       actorType = 'STAFF';
       actorId = actor.staff.id;
     } else if (actor.sessionToken) {
-      const access = await this.repository.findSessionAccessByToken(actor.sessionToken);
+      const access = await this.repository.findSessionAccessByToken(
+        actor.sessionToken,
+      );
       if (!access || access.sessionId !== found.order.sessionId) {
         throw new ServiceError(
           403,
@@ -651,7 +845,11 @@ export class ServiceFlow {
       actorType = 'CUSTOMER';
       actorId = access.id;
     } else {
-      throw new ServiceError(401, 'UNAUTHORIZED', 'Thiếu thông tin xác thực để chỉnh sửa món.');
+      throw new ServiceError(
+        401,
+        'UNAUTHORIZED',
+        'Thiếu thông tin xác thực để chỉnh sửa món.',
+      );
     }
 
     if (found.order.status !== 'OPEN') {
@@ -718,12 +916,18 @@ export class ServiceFlow {
 
     if (body.quantity !== undefined) {
       if (!Number.isInteger(body.quantity) || body.quantity <= 0) {
-        throw new ServiceError(400, 'VALIDATION_ERROR', 'Số lượng món phải là số nguyên dương.');
+        throw new ServiceError(
+          400,
+          'VALIDATION_ERROR',
+          'Số lượng món phải là số nguyên dương.',
+        );
       }
 
       // QD-05: Increasing quantity must re-check menu availability while keeping locked unitPriceVnd.
       if (body.quantity > found.item.quantity) {
-        const menuMap = await this.repository.getMenuItemsByIds([found.item.menuItemId]);
+        const menuMap = await this.repository.getMenuItemsByIds([
+          found.item.menuItemId,
+        ]);
         const menuItem = menuMap.get(found.item.menuItemId);
         if (!menuItem || !menuItem.available) {
           throw new ServiceError(
@@ -806,14 +1010,15 @@ export class ServiceFlow {
       );
     }
 
-    const expectedFrom = nextStatus === 'PREPARING' ? (['CONFIRMED'] as const) : (['PREPARING'] as const);
+    const expectedFrom =
+      nextStatus === 'PREPARING'
+        ? (['CONFIRMED'] as const)
+        : (['PREPARING'] as const);
 
     const committed = await this.repository.runInTransaction(async (tx) => {
-      const updated = await tx.updateOrderItem(
-        itemId,
-        { status: nextStatus },
-        [...expectedFrom],
-      );
+      const updated = await tx.updateOrderItem(itemId, { status: nextStatus }, [
+        ...expectedFrom,
+      ]);
 
       await tx.createAuditLog({
         orderItemId: itemId,
@@ -918,7 +1123,9 @@ export class ServiceFlow {
     }
 
     const committed = await this.repository.runInTransaction(async (tx) => {
-      const updated = await tx.updateOrderItem(itemId, { status: 'SERVED' }, ['READY']);
+      const updated = await tx.updateOrderItem(itemId, { status: 'SERVED' }, [
+        'READY',
+      ]);
       await tx.createAuditLog({
         orderItemId: itemId,
         actorType: 'STAFF',
@@ -949,7 +1156,28 @@ export class ServiceFlow {
    * Close an OPEN session without payment ONLY when there are no billable items
    * (empty order or all items CANCELLED) and no recorded payment.
    */
-  public async closeEmptySession(
+  public async closeEmptySession(sessionId: string, staff: StaffUserContext) {
+    const session = await this.repository.findSessionById(sessionId);
+    return this.withLock(
+      session
+        ? REDIS_KEYS.tableLock(session.tableId)
+        : 'cafe:lock:invalid-session',
+      async () => {
+        if (
+          session &&
+          (await this.pendingStore.listPendingRequests(session.tableId)).length
+        )
+          throw new ServiceError(
+            409,
+            'CONCURRENT_MODIFICATION',
+            'Bàn còn yêu cầu chờ duyệt. Hãy xử lý trước khi đóng lượt.',
+          );
+        return this.closeEmptySessionImpl(sessionId, staff);
+      },
+    );
+  }
+
+  private async closeEmptySessionImpl(
     sessionId: string,
     staff: StaffUserContext,
   ): Promise<CloseEmptySessionResponse> {
@@ -964,15 +1192,25 @@ export class ServiceFlow {
     const committed = await this.repository.runInTransaction(async (tx) => {
       const session = await tx.findSessionById(sessionId);
       if (!session) {
-        throw new ServiceError(404, 'SESSION_NOT_FOUND', 'Không tìm thấy lượt phục vụ.');
+        throw new ServiceError(
+          404,
+          'SESSION_NOT_FOUND',
+          'Không tìm thấy lượt phục vụ.',
+        );
       }
       if (session.status !== 'OPEN') {
-        throw new ServiceError(409, 'SESSION_CLOSED', 'Lượt phục vụ đã được đóng trước đó.');
+        throw new ServiceError(
+          409,
+          'SESSION_CLOSED',
+          'Lượt phục vụ đã được đóng trước đó.',
+        );
       }
 
       let order = await tx.findOrderBySessionId(session.id);
       if (order) {
-        const hasActiveOrBillableItems = order.items.some((item) => item.status !== 'CANCELLED');
+        const hasActiveOrBillableItems = order.items.some(
+          (item) => item.status !== 'CANCELLED',
+        );
         if (hasActiveOrBillableItems || order.paidVnd > 0) {
           throw new ServiceError(
             409,
@@ -1006,9 +1244,15 @@ export class ServiceFlow {
     return committed;
   }
 
-  public async getPosOverview(staff: StaffUserContext): Promise<PosOverviewResponse> {
+  public async getPosOverview(
+    staff: StaffUserContext,
+  ): Promise<PosOverviewResponse> {
     if (staff.role !== 'SERVER') {
-      throw new ServiceError(403, 'FORBIDDEN', 'Chỉ nhân viên phục vụ mới được xem màn hình POS.');
+      throw new ServiceError(
+        403,
+        'FORBIDDEN',
+        'Chỉ nhân viên phục vụ mới được xem màn hình POS.',
+      );
     }
 
     const [tables, pendingRecords, openOrders] = await Promise.all([
@@ -1024,13 +1268,85 @@ export class ServiceFlow {
     };
   }
 
+  public async getRequestStatus(requestId: string, pendingToken?: string) {
+    if (!pendingToken)
+      throw new ServiceError(
+        403,
+        'SESSION_ACCESS_DENIED',
+        'Cần mã sở hữu yêu cầu.',
+      );
+    const durable = await this.repository.getReceipt(`approved:${requestId}`);
+    if (durable) {
+      if (durable.fingerprint !== this.digest(pendingToken))
+        throw new ServiceError(
+          403,
+          'SESSION_ACCESS_DENIED',
+          'Mã sở hữu không hợp lệ.',
+        );
+      const response = durable.result as ApproveOrderResponse;
+      if (
+        !(await this.repository.findSessionAccessByToken(response.sessionToken))
+      )
+        throw new ServiceError(
+          410,
+          'SESSION_CLOSED',
+          'Lượt phục vụ đã kết thúc.',
+        );
+      return { mode: 'APPROVED' as const, ...response };
+    }
+    const receipt = await this.pendingStore.getIdempotencyRecord(
+      'approved-request',
+      requestId,
+    );
+    if (receipt) {
+      const stored = receipt.body as {
+        pendingToken: string;
+        response: ApproveOrderResponse;
+      };
+      if (stored.pendingToken !== pendingToken)
+        throw new ServiceError(
+          403,
+          'SESSION_ACCESS_DENIED',
+          'Mã sở hữu không hợp lệ.',
+        );
+      const access = await this.repository.findSessionAccessByToken(
+        stored.response.sessionToken,
+      );
+      if (!access)
+        throw new ServiceError(
+          410,
+          'SESSION_CLOSED',
+          'Lượt phục vụ đã kết thúc.',
+        );
+      return { mode: 'APPROVED' as const, ...stored.response };
+    }
+    const stored = await this.pendingStore.getPendingRequest(requestId);
+    if (!stored)
+      throw new ServiceError(
+        410,
+        'REQUEST_EXPIRED',
+        'Yêu cầu đã hết hạn hoặc đã hủy.',
+      );
+    if (stored.pendingToken !== pendingToken)
+      throw new ServiceError(
+        403,
+        'SESSION_ACCESS_DENIED',
+        'Mã sở hữu không hợp lệ.',
+      );
+    return { mode: 'PENDING' as const, request: stored.request };
+  }
+
   /**
    * KDS queue strictly reads committed PostgreSQL orders (CONFIRMED / PREPARING / READY).
    * Pending requests in Redis NEVER appear here (TC-02, TC-19).
    */
   public async getKdsQueue(staff: StaffUserContext): Promise<KdsQueueResponse> {
     if (staff.role !== 'BARISTA') {
-      throw new ServiceError(403, 'FORBIDDEN', 'Chỉ nhân viên pha chế mới được xem hàng đợi KDS.');
+      throw new ServiceError(
+        403,
+        'FORBIDDEN',
+        'Chỉ nhân viên pha chế mới được xem hàng đợi KDS.',
+      );
     }
 
     const openOrders = await this.repository.listOpenOrders();
@@ -1058,7 +1374,9 @@ export class ServiceFlow {
     return { queue, ready };
   }
 
-  private validateOrderItemInputs(items: OrderItemInput[] | undefined): OrderItemInput[] {
+  private validateOrderItemInputs(
+    items: OrderItemInput[] | undefined,
+  ): OrderItemInput[] {
     if (!Array.isArray(items) || items.length === 0) {
       throw new ServiceError(
         400,
@@ -1068,28 +1386,125 @@ export class ServiceFlow {
     }
 
     for (const item of items) {
-      if (!item || typeof item.menuItemId !== 'string' || !item.menuItemId.trim()) {
+      if (
+        !item ||
+        typeof item.menuItemId !== 'string' ||
+        !item.menuItemId.trim()
+      ) {
         throw new ServiceError(400, 'VALIDATION_ERROR', 'Mã món không hợp lệ.');
       }
       if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
-        throw new ServiceError(400, 'VALIDATION_ERROR', 'Số lượng món phải là số nguyên dương.');
+        throw new ServiceError(
+          400,
+          'VALIDATION_ERROR',
+          'Số lượng món phải là số nguyên dương.',
+        );
       }
       if (
         item.expectedPriceVnd !== undefined &&
         (!Number.isInteger(item.expectedPriceVnd) || item.expectedPriceVnd <= 0)
       ) {
-        throw new ServiceError(400, 'VALIDATION_ERROR', 'Đơn giá hiển thị không hợp lệ.');
+        throw new ServiceError(
+          400,
+          'VALIDATION_ERROR',
+          'Đơn giá hiển thị không hợp lệ.',
+        );
       }
     }
 
     return items;
   }
 
+  private digest(value: string) {
+    return createHash('sha256').update(value).digest('hex');
+  }
+
+  private async withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const token = await this.pendingStore.acquireLock(key, 60_000);
+    if (!token)
+      throw new ServiceError(
+        409,
+        'CONCURRENT_MODIFICATION',
+        'Bàn đang được xử lý, vui lòng thử lại.',
+      );
+    try {
+      return await fn();
+    } finally {
+      await this.pendingStore.releaseLock(key, token);
+    }
+  }
+
+  private async commitReceipt<T>(
+    key: string | undefined,
+    fingerprint: string,
+    fn: (tx: ServiceTransaction) => Promise<T>,
+  ): Promise<T> {
+    return this.repository.runInTransaction(async (tx) => {
+      if (key) {
+        const existing = await tx.getReceipt(key);
+        if (existing) {
+          if (existing.fingerprint !== fingerprint)
+            throw new ServiceError(
+              409,
+              'IDEMPOTENCY_CONFLICT',
+              'Mã yêu cầu đã được dùng với nội dung khác.',
+            );
+          return existing.result as T;
+        }
+      }
+      const result = await fn(tx);
+      if (key) await tx.saveReceipt(key, fingerprint, result);
+      return result;
+    });
+  }
+
+  private async withIdempotency<T>(
+    scope: string,
+    key: string | undefined,
+    actor: string,
+    body: unknown,
+    fn: (key?: string) => Promise<T>,
+  ): Promise<T> {
+    if (!key) return fn();
+    const scoped = this.digest(`${scope}:${actor}:${key}`);
+    const fingerprint = this.digest(JSON.stringify(body));
+    const lock = `cafe:lock:intent:${scoped}`;
+    const token = await this.pendingStore.acquireLock(lock, 60_000);
+    if (!token)
+      throw new ServiceError(
+        409,
+        'CONCURRENT_MODIFICATION',
+        'Yêu cầu đang được xử lý, vui lòng thử lại.',
+      );
+    try {
+      const existing = await this.pendingStore.getIdempotencyRecord(
+        'intent',
+        scoped,
+      );
+      if (existing && existing.body !== fingerprint)
+        throw new ServiceError(
+          409,
+          'IDEMPOTENCY_CONFLICT',
+          'Mã yêu cầu đã được dùng với nội dung khác.',
+        );
+      await this.pendingStore.saveIdempotencyRecord('intent', scoped, {
+        body: fingerprint,
+        statusCode: 200,
+        createdAt: new Date(this.now()).toISOString(),
+      });
+      return await fn(scoped);
+    } finally {
+      await this.pendingStore.releaseLock(lock, token);
+    }
+  }
+
   private async resolveAndValidateMenuItems(
     inputs: OrderItemInput[],
     checkPriceMismatch: boolean,
   ): Promise<CreateOrderItemRecordInput[]> {
-    const menuMap = await this.repository.getMenuItemsByIds(inputs.map((i) => i.menuItemId));
+    const menuMap = await this.repository.getMenuItemsByIds(
+      inputs.map((i) => i.menuItemId),
+    );
     const unavailableItems: Array<{ menuItemId: string; name?: string }> = [];
     const priceChanges: Array<{
       menuItemId: string;
@@ -1103,7 +1518,10 @@ export class ServiceFlow {
     for (const input of inputs) {
       const menuItem = menuMap.get(input.menuItemId);
       if (!menuItem || !menuItem.available) {
-        unavailableItems.push({ menuItemId: input.menuItemId, name: menuItem?.name });
+        unavailableItems.push({
+          menuItemId: input.menuItemId,
+          name: menuItem?.name,
+        });
         continue;
       }
 

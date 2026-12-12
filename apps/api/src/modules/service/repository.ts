@@ -52,6 +52,10 @@ export interface SessionAccessRecord {
 }
 
 export interface ServiceTransaction {
+  getReceipt(
+    key: string,
+  ): Promise<{ fingerprint: string; result: unknown } | null>;
+  saveReceipt(key: string, fingerprint: string, result: unknown): Promise<void>;
   findTableById(tableId: string): Promise<TableDto | null>;
   findOpenSessionByTableId(tableId: string): Promise<ServiceSessionDto | null>;
   findSessionById(sessionId: string): Promise<ServiceSessionDto | null>;
@@ -76,14 +80,22 @@ export interface ServiceTransaction {
     tableCode: string;
     items: CreateOrderItemRecordInput[];
   }): Promise<OrderDto>;
-  addOrderItems(orderId: string, items: CreateOrderItemRecordInput[]): Promise<OrderDto>;
+  addOrderItems(
+    orderId: string,
+    items: CreateOrderItemRecordInput[],
+  ): Promise<OrderDto>;
   updateOrderStatus(orderId: string, status: OrderStatus): Promise<OrderDto>;
 
-  findOrderItemById(itemId: string): Promise<{ item: OrderItemDto; order: OrderDto } | null>;
+  findOrderItemById(
+    itemId: string,
+  ): Promise<{ item: OrderItemDto; order: OrderDto } | null>;
   updateOrderItem(
     itemId: string,
     patch: Partial<
-      Pick<OrderItemDto, 'quantity' | 'note' | 'status' | 'unavailableReason' | 'paidQuantity'>
+      Pick<
+        OrderItemDto,
+        'quantity' | 'note' | 'status' | 'unavailableReason' | 'paidQuantity'
+      >
     >,
     allowedCurrentStatuses?: ItemStatus[],
   ): Promise<{ item: OrderItemDto; order: OrderDto }>;
@@ -96,6 +108,9 @@ export interface ServiceTransaction {
  * provides a drop-in seam for TV2's official Prisma migration (`apps/api/prisma/`).
  */
 export interface ServiceRepository {
+  getReceipt(
+    key: string,
+  ): Promise<{ fingerprint: string; result: unknown } | null>;
   runInTransaction<T>(fn: (tx: ServiceTransaction) => Promise<T>): Promise<T>;
 
   getMenuItemsByIds(ids: string[]): Promise<Map<string, MenuItemRecord>>;
@@ -110,7 +125,9 @@ export interface ServiceRepository {
   findOrderById(orderId: string): Promise<OrderDto | null>;
   findOrderBySessionId(sessionId: string): Promise<OrderDto | null>;
   listOpenOrders(): Promise<OrderDto[]>;
-  findOrderItemById(itemId: string): Promise<{ item: OrderItemDto; order: OrderDto } | null>;
+  findOrderItemById(
+    itemId: string,
+  ): Promise<{ item: OrderItemDto; order: OrderDto } | null>;
   listAuditLogsByOrderItemId(itemId: string): Promise<OrderItemAuditLogDto[]>;
 }
 
@@ -125,9 +142,13 @@ interface InternalOrderRecord {
 }
 
 interface InternalState {
+  receipts: Map<string, { fingerprint: string; result: unknown }>;
   tables: Map<string, TableDto>;
   sessions: Map<string, ServiceSessionDto>;
-  sessionTokens: Map<string, { id: string; sessionId: string; revokedAt: string | null }>;
+  sessionTokens: Map<
+    string,
+    { id: string; sessionId: string; revokedAt: string | null }
+  >;
   orders: Map<string, InternalOrderRecord>;
   orderItems: Map<string, OrderItemDto>;
   auditLogs: Map<string, OrderItemAuditLogDto[]>;
@@ -177,10 +198,34 @@ const DEFAULT_TABLES: TableDto[] = [
 ];
 
 const FALLBACK_MENU_ITEMS: MenuItemRecord[] = [
-  { id: 'menu-cf-sua', code: 'CF01', name: 'Cà phê sữa đá', priceVnd: 32000, available: true },
-  { id: 'menu-tra-dao', code: 'TR01', name: 'Trà đào cam sả', priceVnd: 39000, available: true },
-  { id: 'menu-bac-xiu', code: 'CF02', name: 'Bạc xỉu', priceVnd: 35000, available: true },
-  { id: 'menu-matcha', code: 'MC01', name: 'Matcha latte', priceVnd: 45000, available: true },
+  {
+    id: 'menu-cf-sua',
+    code: 'CF01',
+    name: 'Cà phê sữa đá',
+    priceVnd: 32000,
+    available: true,
+  },
+  {
+    id: 'menu-tra-dao',
+    code: 'TR01',
+    name: 'Trà đào cam sả',
+    priceVnd: 39000,
+    available: true,
+  },
+  {
+    id: 'menu-bac-xiu',
+    code: 'CF02',
+    name: 'Bạc xỉu',
+    priceVnd: 35000,
+    available: true,
+  },
+  {
+    id: 'menu-matcha',
+    code: 'MC01',
+    name: 'Matcha latte',
+    priceVnd: 45000,
+    available: true,
+  },
 ];
 
 export function computeOrderTotals(items: OrderItemDto[]): {
@@ -203,7 +248,10 @@ export function computeOrderTotals(items: OrderItemDto[]): {
   };
 }
 
-function buildOrderDto(state: InternalState, order: InternalOrderRecord): OrderDto {
+function buildOrderDto(
+  state: InternalState,
+  order: InternalOrderRecord,
+): OrderDto {
   const items = Array.from(state.orderItems.values())
     .filter((item) => item.orderId === order.id)
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
@@ -241,11 +289,15 @@ export class InMemoryServiceRepository implements ServiceRepository {
     this.prisma = options.prisma;
     this.shouldFailNextTransaction = options.shouldFailNextTransaction;
     this.fallbackMenu = new Map(
-      (options.initialMenuItems ?? FALLBACK_MENU_ITEMS).map((m) => [m.id, structuredClone(m)]),
+      (options.initialMenuItems ?? FALLBACK_MENU_ITEMS).map((m) => [
+        m.id,
+        structuredClone(m),
+      ]),
     );
 
     const tables = options.initialTables ?? DEFAULT_TABLES;
     this.state = {
+      receipts: new Map(),
       tables: new Map(tables.map((t) => [t.id, structuredClone(t)])),
       sessions: new Map(),
       sessionTokens: new Map(),
@@ -269,7 +321,9 @@ export class InMemoryServiceRepository implements ServiceRepository {
     }
   }
 
-  public async runInTransaction<T>(fn: (tx: ServiceTransaction) => Promise<T>): Promise<T> {
+  public async runInTransaction<T>(
+    fn: (tx: ServiceTransaction) => Promise<T>,
+  ): Promise<T> {
     const draft: InternalState = structuredClone(this.state);
     const tx = this.createTransactionHandle(draft);
     const result = await fn(tx);
@@ -284,6 +338,14 @@ export class InMemoryServiceRepository implements ServiceRepository {
 
   private createTransactionHandle(target: InternalState): ServiceTransaction {
     return {
+      getReceipt: async (key) =>
+        structuredClone(target.receipts.get(key) ?? null),
+      saveReceipt: async (key, fingerprint, result) => {
+        target.receipts.set(key, {
+          fingerprint,
+          result: structuredClone(result),
+        });
+      },
       findTableById: async (tableId) => {
         const table = target.tables.get(tableId);
         return table ? structuredClone(table) : null;
@@ -319,7 +381,10 @@ export class InMemoryServiceRepository implements ServiceRepository {
         }
 
         for (const existing of target.sessions.values()) {
-          if (existing.tableId === input.tableId && existing.status === 'OPEN') {
+          if (
+            existing.tableId === input.tableId &&
+            existing.status === 'OPEN'
+          ) {
             throw new ServiceError(
               409,
               'CONCURRENT_MODIFICATION',
@@ -355,7 +420,11 @@ export class InMemoryServiceRepository implements ServiceRepository {
       closeSession: async (input) => {
         const session = target.sessions.get(input.sessionId);
         if (!session) {
-          throw new ServiceError(404, 'SESSION_NOT_FOUND', 'Không tìm thấy lượt phục vụ.');
+          throw new ServiceError(
+            404,
+            'SESSION_NOT_FOUND',
+            'Không tìm thấy lượt phục vụ.',
+          );
         }
         const now = new Date().toISOString();
         session.status = 'CLOSED';
@@ -428,7 +497,11 @@ export class InMemoryServiceRepository implements ServiceRepository {
       addOrderItems: async (orderId, items) => {
         const order = target.orders.get(orderId);
         if (!order) {
-          throw new ServiceError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng.');
+          throw new ServiceError(
+            404,
+            'ORDER_NOT_FOUND',
+            'Không tìm thấy đơn hàng.',
+          );
         }
         const now = new Date().toISOString();
         order.updatedAt = now;
@@ -457,7 +530,11 @@ export class InMemoryServiceRepository implements ServiceRepository {
       updateOrderStatus: async (orderId, status) => {
         const order = target.orders.get(orderId);
         if (!order) {
-          throw new ServiceError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng.');
+          throw new ServiceError(
+            404,
+            'ORDER_NOT_FOUND',
+            'Không tìm thấy đơn hàng.',
+          );
         }
         order.status = status;
         order.updatedAt = new Date().toISOString();
@@ -482,7 +559,11 @@ export class InMemoryServiceRepository implements ServiceRepository {
       updateOrderItem: async (itemId, patch, allowedCurrentStatuses) => {
         const item = target.orderItems.get(itemId);
         if (!item) {
-          throw new ServiceError(404, 'ORDER_ITEM_NOT_FOUND', 'Không tìm thấy dòng món.');
+          throw new ServiceError(
+            404,
+            'ORDER_ITEM_NOT_FOUND',
+            'Không tìm thấy dòng món.',
+          );
         }
         if (
           allowedCurrentStatuses &&
@@ -500,7 +581,11 @@ export class InMemoryServiceRepository implements ServiceRepository {
         Object.assign(item, patch, { updatedAt: now });
         const order = target.orders.get(item.orderId);
         if (!order) {
-          throw new ServiceError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng.');
+          throw new ServiceError(
+            404,
+            'ORDER_NOT_FOUND',
+            'Không tìm thấy đơn hàng.',
+          );
         }
         order.updatedAt = now;
         return {
@@ -531,7 +616,9 @@ export class InMemoryServiceRepository implements ServiceRepository {
     };
   }
 
-  public async getMenuItemsByIds(ids: string[]): Promise<Map<string, MenuItemRecord>> {
+  public async getMenuItemsByIds(
+    ids: string[],
+  ): Promise<Map<string, MenuItemRecord>> {
     const uniqueIds = Array.from(new Set(ids));
     const found = new Map<string, MenuItemRecord>();
     if (uniqueIds.length === 0) {
@@ -542,7 +629,13 @@ export class InMemoryServiceRepository implements ServiceRepository {
       try {
         const rows = await this.prisma.menuItem.findMany({
           where: { id: { in: uniqueIds } },
-          select: { id: true, code: true, name: true, priceVnd: true, available: true },
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            priceVnd: true,
+            available: true,
+          },
         });
         for (const row of rows) {
           found.set(row.id, row);
@@ -564,6 +657,10 @@ export class InMemoryServiceRepository implements ServiceRepository {
     return found;
   }
 
+  public async getReceipt(key: string) {
+    return structuredClone(this.state.receipts.get(key) ?? null);
+  }
+
   public async findTableByQrCode(qrCode: string): Promise<TableDto | null> {
     for (const table of this.state.tables.values()) {
       if (table.qrCode === qrCode || table.code === qrCode) {
@@ -579,10 +676,14 @@ export class InMemoryServiceRepository implements ServiceRepository {
   }
 
   public async listTables(): Promise<TableDto[]> {
-    return Array.from(this.state.tables.values()).map((t) => structuredClone(t));
+    return Array.from(this.state.tables.values()).map((t) =>
+      structuredClone(t),
+    );
   }
 
-  public async findOpenSessionByTableId(tableId: string): Promise<ServiceSessionDto | null> {
+  public async findOpenSessionByTableId(
+    tableId: string,
+  ): Promise<ServiceSessionDto | null> {
     for (const session of this.state.sessions.values()) {
       if (session.tableId === tableId && session.status === 'OPEN') {
         return structuredClone(session);
@@ -591,12 +692,16 @@ export class InMemoryServiceRepository implements ServiceRepository {
     return null;
   }
 
-  public async findSessionById(sessionId: string): Promise<ServiceSessionDto | null> {
+  public async findSessionById(
+    sessionId: string,
+  ): Promise<ServiceSessionDto | null> {
     const session = this.state.sessions.get(sessionId);
     return session ? structuredClone(session) : null;
   }
 
-  public async findSessionAccessByToken(token: string): Promise<SessionAccessRecord | null> {
+  public async findSessionAccessByToken(
+    token: string,
+  ): Promise<SessionAccessRecord | null> {
     const entry = this.state.sessionTokens.get(token);
     if (!entry || entry.revokedAt) {
       return null;
@@ -613,7 +718,9 @@ export class InMemoryServiceRepository implements ServiceRepository {
     return order ? buildOrderDto(this.state, order) : null;
   }
 
-  public async findOrderBySessionId(sessionId: string): Promise<OrderDto | null> {
+  public async findOrderBySessionId(
+    sessionId: string,
+  ): Promise<OrderDto | null> {
     for (const order of this.state.orders.values()) {
       if (order.sessionId === sessionId) {
         return buildOrderDto(this.state, order);
@@ -624,7 +731,10 @@ export class InMemoryServiceRepository implements ServiceRepository {
 
   public async listOpenOrders(): Promise<OrderDto[]> {
     return Array.from(this.state.orders.values())
-      .filter((order) => order.status === 'OPEN' || order.status === 'PAYMENT_PENDING')
+      .filter(
+        (order) =>
+          order.status === 'OPEN' || order.status === 'PAYMENT_PENDING',
+      )
       .map((order) => buildOrderDto(this.state, order))
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   }
@@ -646,7 +756,9 @@ export class InMemoryServiceRepository implements ServiceRepository {
     };
   }
 
-  public async listAuditLogsByOrderItemId(itemId: string): Promise<OrderItemAuditLogDto[]> {
+  public async listAuditLogsByOrderItemId(
+    itemId: string,
+  ): Promise<OrderItemAuditLogDto[]> {
     return structuredClone(this.state.auditLogs.get(itemId) ?? []);
   }
 }

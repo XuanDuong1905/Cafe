@@ -1,0 +1,193 @@
+import { test, expect, type Page } from '@playwright/test';
+async function login(
+  page: Page,
+  path: string,
+  username: string,
+  password: string,
+) {
+  await page.goto(path);
+  await page.getByLabel('Tên đăng nhập').fill(username);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+}
+test('real UI: customer request, approval, KDS, split invoices, manager report and QR download', async ({
+  browser,
+  baseURL,
+}) => {
+  const contexts = await Promise.all(
+    Array.from({ length: 4 }, () => browser.newContext({ baseURL })),
+  );
+  const [customer, pos, kds, admin] = await Promise.all(
+    contexts.map((context) => context.newPage()),
+  );
+  const errors: string[] = [];
+  for (const page of [customer, pos, kds, admin])
+    page.on('pageerror', (error) => errors.push(error.message));
+  try {
+    await customer.goto('/menu?qr=QR-B03');
+    await expect(
+      customer.getByRole('heading', { name: 'Hôm nay bạn uống gì?' }),
+    ).toBeVisible();
+    const drink = customer.locator('.menu-card').filter({ hasText: 'Bạc xỉu' });
+    await drink
+      .getByRole('button', { name: 'Thêm Bạc xỉu' })
+      .click({ clickCount: 2 });
+    await customer.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(
+      customer.getByRole('heading', { name: 'Đang chờ nhân viên duyệt' }),
+    ).toBeVisible();
+    await customer.reload();
+    await expect(
+      customer.getByRole('heading', { name: 'Đang chờ nhân viên duyệt' }),
+    ).toBeVisible();
+    await login(pos, '/pos', 'server', 'Server@123');
+    await pos.getByRole('button', { name: 'Duyệt yêu cầu' }).click();
+    await expect(
+      customer.getByRole('heading', { name: 'Đơn hàng của bạn · B03' }),
+    ).toBeVisible();
+    await login(kds, '/kds', 'barista', 'Barista@123');
+    const card = kds.locator('article').filter({ hasText: 'B03' });
+    await contexts[0].setOffline(true);
+    await card.getByRole('button', { name: 'Bắt đầu pha' }).click();
+    await contexts[0].setOffline(false);
+    await expect(
+      customer.getByText('Đang pha chế', { exact: true }),
+    ).toBeVisible();
+    await card.getByRole('button', { name: 'Pha xong' }).click();
+    await pos.getByRole('button', { name: 'Xác nhận giao' }).click();
+    const quantity = pos.getByRole('spinbutton', {
+      name: 'Thu số lượng Bạc xỉu',
+    });
+    await quantity.fill('1');
+    await pos.getByRole('button', { name: 'Thu phần đã chọn' }).click();
+    await expect(pos.getByText('Đã trả 1/2', { exact: false })).toBeVisible();
+    await customer.reload();
+    await expect(
+      customer.getByRole('heading', { name: 'Đơn hàng của bạn · B03' }),
+    ).toBeVisible();
+    await quantity.fill('1');
+    await pos.getByRole('button', { name: 'Thu phần đã chọn' }).click();
+    await expect(pos.getByText('Chưa có đơn đang phục vụ.')).toBeVisible();
+    await expect(
+      customer.getByText('Lượt phục vụ đã kết thúc.', { exact: false }),
+    ).toBeVisible();
+    await login(admin, '/admin', 'manager', 'Manager@123');
+    await admin.getByRole('button', { name: 'Doanh thu', exact: true }).click();
+    await expect(
+      admin.getByText('Doanh thu đã thu', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      admin
+        .locator('.stat-card')
+        .filter({ hasText: 'Đơn hoàn tất' })
+        .locator('b'),
+    ).toHaveText('2');
+    await admin.getByRole('button', { name: 'Bàn & QR' }).click();
+    const download = admin.waitForEvent('download');
+    await admin.getByRole('button', { name: 'Tải QR' }).first().click();
+    expect((await download).suggestedFilename()).toContain('QR.png');
+    await admin.screenshot({
+      path: 'test-results/admin-tables.png',
+      fullPage: true,
+    });
+    await customer.setViewportSize({ width: 390, height: 844 });
+    await customer.screenshot({
+      path: 'test-results/customer-mobile.png',
+      fullPage: true,
+    });
+    expect(
+      await customer.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});
+
+test('route guards and admin create/edit forms', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  try {
+    await page.goto('/admin');
+    await expect(
+      page.getByRole('heading', { name: 'Đăng nhập nhân viên' }),
+    ).toBeVisible();
+    await login(page, '/pos', 'server', 'Server@123');
+    await page.getByRole('button', { name: 'Quản lý', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Không có quyền truy cập' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Đăng xuất' }).click();
+    await login(page, '/admin', 'manager', 'Manager@123');
+    await page.getByRole('button', { name: 'Thêm mới' }).click();
+    const form = page.getByRole('dialog');
+    await form.getByLabel('Mã', { exact: true }).fill('UI-TEST');
+    await form.getByLabel('Tên', { exact: true }).fill('Món kiểm thử UI');
+    await form.getByLabel('Giá bán (VND)').fill('22000');
+    await form.getByRole('button', { name: 'Lưu', exact: true }).click();
+    await expect(
+      page.getByRole('cell', { name: 'Món kiểm thử UI UI-TEST' }),
+    ).toBeVisible();
+    const row = page.getByRole('row').filter({ hasText: 'UI-TEST' });
+    await row.getByRole('button', { name: 'Sửa', exact: true }).click();
+    await form.getByLabel('Tình trạng bán').selectOption('TAM_HET');
+    await form.getByRole('button', { name: 'Lưu', exact: true }).click();
+    await expect(
+      row.getByRole('cell', { name: 'Tạm hết', exact: true }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: 'test-results/admin-menu.png',
+      fullPage: true,
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+test('unavailable item reason reaches customer, cancellation unlocks empty-session closure', async ({
+  browser,
+  baseURL,
+}) => {
+  const contexts = await Promise.all(
+    Array.from({ length: 3 }, () => browser.newContext({ baseURL })),
+  );
+  const [customer, pos, kds] = await Promise.all(
+    contexts.map((context) => context.newPage()),
+  );
+  try {
+    await customer.goto('/menu?qr=QR-B04');
+    await customer.getByRole('button', { name: 'Thêm Bạc xỉu' }).click();
+    await customer.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await login(pos, '/pos', 'server', 'Server@123');
+    await pos.getByRole('button', { name: 'Duyệt yêu cầu' }).click();
+    await login(kds, '/kds', 'barista', 'Barista@123');
+    await kds
+      .getByRole('button', { name: 'Không thể phục vụ', exact: true })
+      .click();
+    await kds.getByLabel('Lý do').fill('Hết sữa tươi');
+    await kds.getByRole('button', { name: 'Gửi lý do' }).click();
+    await expect(
+      customer.getByText('Không thể phục vụ — Hết sữa tươi'),
+    ).toBeVisible();
+    await customer
+      .getByRole('button', { name: 'Xác nhận hủy để chọn món thay thế' })
+      .click();
+    await expect(
+      customer.getByText('Đã hủy — Hết sữa tươi', { exact: true }),
+    ).toBeVisible();
+    await pos
+      .getByRole('button', { name: 'Đóng lượt rỗng / toàn món hủy' })
+      .click();
+    await expect(pos.getByText('Chưa có đơn đang phục vụ.')).toBeVisible();
+    await expect(
+      customer.getByText('Lượt phục vụ đã kết thúc.', { exact: false }),
+    ).toBeVisible();
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});

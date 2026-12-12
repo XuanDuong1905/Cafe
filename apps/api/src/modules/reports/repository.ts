@@ -21,8 +21,14 @@ export interface CompletedOrderRecord {
 
 export interface ReportsRepository {
   listOrders(filter: OrdersReportFilter): Promise<OrderReportRowDto[]>;
-  listInvoicesPaidInRange(fromUtc: Date, toExclusiveUtc: Date): Promise<RevenueInvoiceRecord[]>;
-  listCompletedOrdersInRange(fromUtc: Date, toExclusiveUtc: Date): Promise<CompletedOrderRecord[]>;
+  listInvoicesPaidInRange(
+    fromUtc: Date,
+    toExclusiveUtc: Date,
+  ): Promise<RevenueInvoiceRecord[]>;
+  listCompletedOrdersInRange(
+    fromUtc: Date,
+    toExclusiveUtc: Date,
+  ): Promise<CompletedOrderRecord[]>;
 }
 
 export interface InMemoryReportsSeed {
@@ -39,7 +45,9 @@ export class InMemoryReportsRepository implements ReportsRepository {
     this.invoices = (seed.invoices ?? []).map((i) => structuredClone(i));
   }
 
-  public async listOrders(filter: OrdersReportFilter): Promise<OrderReportRowDto[]> {
+  public async listOrders(
+    filter: OrdersReportFilter,
+  ): Promise<OrderReportRowDto[]> {
     return this.orders
       .filter((order) => {
         if (filter.tableId && order.tableId !== filter.tableId) {
@@ -52,7 +60,10 @@ export class InMemoryReportsRepository implements ReportsRepository {
         if (filter.fromUtc && createdMs < filter.fromUtc.getTime()) {
           return false;
         }
-        if (filter.toExclusiveUtc && createdMs >= filter.toExclusiveUtc.getTime()) {
+        if (
+          filter.toExclusiveUtc &&
+          createdMs >= filter.toExclusiveUtc.getTime()
+        ) {
           return false;
         }
         return true;

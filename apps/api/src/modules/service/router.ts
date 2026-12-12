@@ -5,10 +5,20 @@ import type {
   UpdateItemStatusBody,
   UpdateOrderItemBody,
 } from '@cafe/contracts';
-import { Router, type NextFunction, type Request, type Response } from 'express';
+import {
+  Router,
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
 
-import { attachServiceContext, requireStaffRole, type ServiceRequest } from './auth.js';
+import {
+  attachServiceContext,
+  requireStaffRole,
+  type ServiceRequest,
+} from './auth.js';
 import { ServiceError } from './errors.js';
+import { z } from 'zod';
 import type { ServiceFlow } from './service.js';
 
 function asyncHandler(
@@ -28,12 +38,52 @@ function asyncHandler(
 export function createServiceRouter(service: ServiceFlow): Router {
   const router = Router();
   router.use(attachServiceContext());
+  router.use((req, _res, next) => {
+    if (
+      ['POST', 'PATCH'].includes(req.method) &&
+      (req.body === null ||
+        typeof req.body !== 'object' ||
+        Array.isArray(req.body))
+    ) {
+      next(
+        new ServiceError(
+          400,
+          'VALIDATION_ERROR',
+          'Nội dung yêu cầu phải là một đối tượng JSON.',
+        ),
+      );
+      return;
+    }
+    next();
+  });
+  const items = z
+    .array(
+      z.object({
+        menuItemId: z.string().trim().min(1).max(200),
+        quantity: z.number().int().min(1).max(100),
+        expectedPriceVnd: z.number().int().nonnegative().optional(),
+        note: z.string().max(1000).optional(),
+      }),
+    )
+    .min(1)
+    .max(100);
+  router.get(
+    '/order-requests/:id',
+    asyncHandler(async (req, res) => {
+      res.json(
+        await service.getRequestStatus(String(req.params.id), req.pendingToken),
+      );
+    }),
+  );
 
   // CN-01, CN-12: Access table & active session info via static QR code
   router.get(
     '/tables/:qrCode/access',
     asyncHandler(async (req, res) => {
-      const result = await service.accessTableByQr(String(req.params.qrCode ?? ''), req.sessionToken);
+      const result = await service.accessTableByQr(
+        String(req.params.qrCode ?? ''),
+        req.sessionToken,
+      );
       res.json(result);
     }),
   );
@@ -42,7 +92,14 @@ export function createServiceRouter(service: ServiceFlow): Router {
   router.post(
     '/orders',
     asyncHandler(async (req, res) => {
-      const result = await service.createOrder(req.body as CreateOrderRequestBody, {
+      const body = z
+        .object({
+          qrCode: z.string().min(1).max(200).optional(),
+          tableId: z.string().min(1).max(200).optional(),
+          items,
+        })
+        .parse(req.body);
+      const result = await service.createOrder(body as CreateOrderRequestBody, {
         sessionToken: req.sessionToken,
         idempotencyKey: req.idempotencyKey,
       });
@@ -66,10 +123,13 @@ export function createServiceRouter(service: ServiceFlow): Router {
   router.post(
     '/orders/:orderId/cancel',
     asyncHandler(async (req, res) => {
-      const result = await service.cancelPendingRequest(String(req.params.orderId ?? ''), {
-        pendingToken: req.pendingToken,
-        staff: req.staffUser,
-      });
+      const result = await service.cancelPendingRequest(
+        String(req.params.orderId ?? ''),
+        {
+          pendingToken: req.pendingToken,
+          staff: req.staffUser,
+        },
+      );
       res.json(result);
     }),
   );
@@ -94,7 +154,7 @@ export function createServiceRouter(service: ServiceFlow): Router {
     asyncHandler(async (req, res) => {
       const order = await service.addItemsToOrder(
         String(req.params.orderId ?? ''),
-        req.body as AddOrderItemsBody,
+        z.object({ items }).parse(req.body) as AddOrderItemsBody,
         {
           sessionToken: req.sessionToken,
           idempotencyKey: req.idempotencyKey,
@@ -111,7 +171,14 @@ export function createServiceRouter(service: ServiceFlow): Router {
       const result = await service.updateOrderItem(
         String(req.params.orderId ?? ''),
         String(req.params.itemId ?? ''),
-        req.body as UpdateOrderItemBody,
+        z
+          .object({
+            quantity: z.number().int().min(1).max(100).optional(),
+            note: z.string().max(1000).optional(),
+            cancel: z.boolean().optional(),
+            reason: z.string().max(1000).optional(),
+          })
+          .parse(req.body) as UpdateOrderItemBody,
         {
           sessionToken: req.sessionToken,
           staff: req.staffUser,
@@ -126,7 +193,9 @@ export function createServiceRouter(service: ServiceFlow): Router {
     '/order-items/:itemId/status',
     requireStaffRole('BARISTA'),
     asyncHandler(async (req, res) => {
-      const body = req.body as UpdateItemStatusBody;
+      const body: UpdateItemStatusBody = z
+        .object({ status: z.enum(['PREPARING', 'READY']) })
+        .parse(req.body);
       const result = await service.updateItemKdsStatus(
         String(req.params.itemId ?? ''),
         body.status,
@@ -141,7 +210,9 @@ export function createServiceRouter(service: ServiceFlow): Router {
     '/order-items/:itemId/unavailable',
     requireStaffRole('BARISTA'),
     asyncHandler(async (req, res) => {
-      const body = req.body as MarkItemUnavailableBody;
+      const body: MarkItemUnavailableBody = z
+        .object({ reason: z.string().trim().min(1).max(1000) })
+        .parse(req.body);
       const result = await service.markItemUnavailable(
         String(req.params.itemId ?? ''),
         body.reason,

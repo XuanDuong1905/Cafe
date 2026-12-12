@@ -37,12 +37,20 @@ export interface CreateInvoiceRecordInput {
 
 export interface BillingTransaction {
   findInvoiceByIdempotencyKey(key: string): Promise<InvoiceDto | null>;
-  getOrderContextForUpdate(orderId: string): Promise<BillingOrderContext | null>;
-  createInvoiceWithAllocations(input: CreateInvoiceRecordInput): Promise<InvoiceDto>;
+  getOrderContextForUpdate(
+    orderId: string,
+  ): Promise<BillingOrderContext | null>;
+  createInvoiceWithAllocations(
+    input: CreateInvoiceRecordInput,
+  ): Promise<InvoiceDto>;
   incrementItemPaidQuantities(
     updates: Array<{ orderItemId: string; addQuantity: number }>,
   ): Promise<void>;
-  markOrderStatus(orderId: string, status: OrderStatus, paidAt?: string | null): Promise<OrderDto>;
+  markOrderStatus(
+    orderId: string,
+    status: OrderStatus,
+    paidAt?: string | null,
+  ): Promise<OrderDto>;
   closeSessionAndRevokeAccess(input: {
     sessionId: string;
     closedByStaffId: string;
@@ -101,17 +109,29 @@ export interface InMemoryBillingSeed {
 function cloneState(state: InMemoryBillingState): InMemoryBillingState {
   return {
     tables: new Map(
-      Array.from(state.tables.entries()).map(([k, v]) => [k, structuredClone(v)]),
+      Array.from(state.tables.entries()).map(([k, v]) => [
+        k,
+        structuredClone(v),
+      ]),
     ),
     sessions: new Map(
-      Array.from(state.sessions.entries()).map(([k, v]) => [k, structuredClone(v)]),
+      Array.from(state.sessions.entries()).map(([k, v]) => [
+        k,
+        structuredClone(v),
+      ]),
     ),
     revokedSessionIds: new Set(state.revokedSessionIds),
     orders: new Map(
-      Array.from(state.orders.entries()).map(([k, v]) => [k, structuredClone(v)]),
+      Array.from(state.orders.entries()).map(([k, v]) => [
+        k,
+        structuredClone(v),
+      ]),
     ),
     invoices: new Map(
-      Array.from(state.invoices.entries()).map(([k, v]) => [k, structuredClone(v)]),
+      Array.from(state.invoices.entries()).map(([k, v]) => [
+        k,
+        structuredClone(v),
+      ]),
     ),
     invoiceIdByIdempotencyKey: new Map(state.invoiceIdByIdempotencyKey),
   };
@@ -123,10 +143,16 @@ export class InMemoryBillingRepository implements BillingRepository {
 
   constructor(seed: InMemoryBillingSeed = {}) {
     this.state = {
-      tables: new Map((seed.tables ?? []).map((t) => [t.id, structuredClone(t)])),
-      sessions: new Map((seed.sessions ?? []).map((s) => [s.id, structuredClone(s)])),
+      tables: new Map(
+        (seed.tables ?? []).map((t) => [t.id, structuredClone(t)]),
+      ),
+      sessions: new Map(
+        (seed.sessions ?? []).map((s) => [s.id, structuredClone(s)]),
+      ),
       revokedSessionIds: new Set<string>(),
-      orders: new Map((seed.orders ?? []).map((o) => [o.id, structuredClone(o)])),
+      orders: new Map(
+        (seed.orders ?? []).map((o) => [o.id, structuredClone(o)]),
+      ),
       invoices: new Map(),
       invoiceIdByIdempotencyKey: new Map(),
     };
@@ -144,7 +170,9 @@ export class InMemoryBillingRepository implements BillingRepository {
     return this.state.revokedSessionIds.has(sessionId);
   }
 
-  public async runInTransaction<T>(fn: (tx: BillingTransaction) => Promise<T>): Promise<T> {
+  public async runInTransaction<T>(
+    fn: (tx: BillingTransaction) => Promise<T>,
+  ): Promise<T> {
     let release!: () => void;
     const prev = this.txChain;
     this.txChain = new Promise<void>((resolve) => {
@@ -176,15 +204,17 @@ export class InMemoryBillingRepository implements BillingRepository {
 
       createInvoiceWithAllocations: async (input) => {
         const invoiceId = `inv-${randomUUID()}`;
-        const allocations: InvoiceAllocationDto[] = input.allocations.map((alloc) => ({
-          id: `alloc-${randomUUID()}`,
-          invoiceId,
-          orderItemId: alloc.orderItemId,
-          itemName: alloc.itemName,
-          quantity: alloc.quantity,
-          unitPriceVnd: alloc.unitPriceVnd,
-          lineTotalVnd: alloc.lineTotalVnd,
-        }));
+        const allocations: InvoiceAllocationDto[] = input.allocations.map(
+          (alloc) => ({
+            id: `alloc-${randomUUID()}`,
+            invoiceId,
+            orderItemId: alloc.orderItemId,
+            itemName: alloc.itemName,
+            quantity: alloc.quantity,
+            unitPriceVnd: alloc.unitPriceVnd,
+            lineTotalVnd: alloc.lineTotalVnd,
+          }),
+        );
 
         const invoice: InvoiceDto = {
           id: invoiceId,
@@ -206,7 +236,9 @@ export class InMemoryBillingRepository implements BillingRepository {
       },
 
       incrementItemPaidQuantities: async (updates) => {
-        const byItemId = new Map(updates.map((u) => [u.orderItemId, u.addQuantity]));
+        const byItemId = new Map(
+          updates.map((u) => [u.orderItemId, u.addQuantity]),
+        );
         for (const order of draft.orders.values()) {
           let changed = false;
           for (const item of order.items) {
@@ -240,7 +272,9 @@ export class InMemoryBillingRepository implements BillingRepository {
       closeSessionAndRevokeAccess: async (input) => {
         const session = draft.sessions.get(input.sessionId);
         if (!session) {
-          throw new Error(`Session ${input.sessionId} not found in draft transaction`);
+          throw new Error(
+            `Session ${input.sessionId} not found in draft transaction`,
+          );
         }
         session.status = 'CLOSED';
         session.closedByStaffId = input.closedByStaffId;

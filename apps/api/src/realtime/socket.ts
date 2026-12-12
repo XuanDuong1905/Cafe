@@ -9,6 +9,7 @@ import { Server } from 'socket.io';
 import type { ServiceEventPublisher } from '../modules/service/events.js';
 import type { PendingRequestStore } from '../modules/service/pending-store.js';
 import type { ServiceRepository } from '../modules/service/repository.js';
+import type { AuthService } from '../modules/auth/service.js';
 
 export const SOCKET_ROOMS = {
   pos: () => 'room:pos',
@@ -23,6 +24,7 @@ export interface SocketGatewayOptions {
   httpServer: HttpServer;
   repository: ServiceRepository;
   pendingStore: PendingRequestStore;
+  auth?: AuthService;
 }
 
 export interface SocketGateway {
@@ -30,10 +32,44 @@ export interface SocketGateway {
   publisher: ServiceEventPublisher;
 }
 
-export function createSocketGateway(options: SocketGatewayOptions): SocketGateway {
-  const io = new Server<ClientToServerEvents, ServerToClientEvents>(options.httpServer);
+export function createSocketGateway(
+  options: SocketGatewayOptions,
+): SocketGateway {
+  const io = new Server<ClientToServerEvents, ServerToClientEvents>(
+    options.httpServer,
+    { cors: { origin: process.env.WEB_ORIGIN || 'http://localhost:5173' } },
+  );
+
+  io.use((socket, next) => {
+    const token = socket.handshake.auth?.token;
+    if (!token) {
+      next();
+      return;
+    }
+    if (typeof token !== 'string' || !options.auth) {
+      next(new Error('UNAUTHORIZED'));
+      return;
+    }
+    void options.auth.authenticate(token).then(
+      (staff) => {
+        socket.data.staff = staff;
+        next();
+      },
+      () => next(new Error('UNAUTHORIZED')),
+    );
+  });
 
   io.on('connection', (socket) => {
+    const expiryCheck = setInterval(() => {
+      const token = socket.handshake.auth?.token;
+      if (socket.data.staff && options.auth && typeof token === 'string') {
+        void options.auth
+          .authenticate(token)
+          .catch(() => socket.disconnect(true));
+      }
+    }, 15_000);
+    expiryCheck.unref();
+    socket.on('disconnect', () => clearInterval(expiryCheck));
     socket.emit('health:ready', { status: 'ok' });
 
     socket.on('room:join', async (payload, ack) => {
@@ -49,11 +85,15 @@ export function createSocketGateway(options: SocketGatewayOptions): SocketGatewa
             ? socket.handshake.auth.role.toUpperCase()
             : undefined;
         const staffRole =
-          process.env.ALLOW_DEV_STAFF_HEADERS !== 'false' &&
-          authRole &&
-          VALID_STAFF_ROLES.has(authRole as StaffRole)
-            ? (authRole as StaffRole)
-            : undefined;
+          socket.handshake.auth?.token && options.auth
+            ? (await options.auth.authenticate(socket.handshake.auth.token))
+                .role
+            : process.env.NODE_ENV !== 'production' &&
+                process.env.ALLOW_DEV_STAFF_HEADERS === 'true' &&
+                authRole &&
+                VALID_STAFF_ROLES.has(authRole as StaffRole)
+              ? (authRole as StaffRole)
+              : undefined;
 
         if (payload.room === 'pos') {
           if (staffRole !== 'SERVER') {
@@ -61,7 +101,8 @@ export function createSocketGateway(options: SocketGatewayOptions): SocketGatewa
               ok: false,
               error: {
                 code: 'FORBIDDEN',
-                message: 'Chỉ nhân viên phục vụ (SERVER) mới được tham gia kênh POS.',
+                message:
+                  'Chỉ nhân viên phục vụ (SERVER) mới được tham gia kênh POS.',
               },
             });
             return;
@@ -78,7 +119,8 @@ export function createSocketGateway(options: SocketGatewayOptions): SocketGatewa
               ok: false,
               error: {
                 code: 'FORBIDDEN',
-                message: 'Chỉ nhân viên pha chế (BARISTA) mới được tham gia kênh KDS.',
+                message:
+                  'Chỉ nhân viên pha chế (BARISTA) mới được tham gia kênh KDS.',
               },
             });
             return;
@@ -101,19 +143,24 @@ export function createSocketGateway(options: SocketGatewayOptions): SocketGatewa
             return;
           }
 
-          const access = await options.repository.findSessionAccessByToken(payload.sessionToken);
+          const access = await options.repository.findSessionAccessByToken(
+            payload.sessionToken,
+          );
           if (!access || access.sessionId !== payload.sessionId) {
             reply({
               ok: false,
               error: {
                 code: 'SESSION_ACCESS_DENIED',
-                message: 'Mã phiên không hợp lệ hoặc không thuộc lượt phục vụ này.',
+                message:
+                  'Mã phiên không hợp lệ hoặc không thuộc lượt phục vụ này.',
               },
             });
             return;
           }
 
-          const session = await options.repository.findSessionById(payload.sessionId);
+          const session = await options.repository.findSessionById(
+            payload.sessionId,
+          );
           if (!session || session.status !== 'OPEN') {
             reply({
               ok: false,
@@ -143,7 +190,9 @@ export function createSocketGateway(options: SocketGatewayOptions): SocketGatewa
             return;
           }
 
-          const stored = await options.pendingStore.getPendingRequest(payload.pendingRequestId);
+          const stored = await options.pendingStore.getPendingRequest(
+            payload.pendingRequestId,
+          );
           if (!stored || stored.pendingToken !== payload.pendingToken) {
             reply({
               ok: false,
@@ -163,12 +212,18 @@ export function createSocketGateway(options: SocketGatewayOptions): SocketGatewa
 
         reply({
           ok: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Tên kênh realtime không hợp lệ.' },
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Tên kênh realtime không hợp lệ.',
+          },
         });
       } catch {
         reply({
           ok: false,
-          error: { code: 'INTERNAL_ERROR', message: 'Không thể tham gia kênh realtime.' },
+          error: {
+            code: 'INTERNAL_ERROR',
+            message: 'Không thể tham gia kênh realtime.',
+          },
         });
       }
     });
@@ -193,7 +248,10 @@ export function createSocketGateway(options: SocketGatewayOptions): SocketGatewa
     },
 
     emitOrderUpdated: ({ order, reason, notifyKds }) => {
-      const targets = [SOCKET_ROOMS.pos(), SOCKET_ROOMS.session(order.sessionId)];
+      const targets = [
+        SOCKET_ROOMS.pos(),
+        SOCKET_ROOMS.session(order.sessionId),
+      ];
       if (notifyKds) {
         targets.push(SOCKET_ROOMS.kds());
       }
@@ -205,7 +263,12 @@ export function createSocketGateway(options: SocketGatewayOptions): SocketGatewa
       if (notifyKds) {
         targets.push(SOCKET_ROOMS.kds());
       }
-      io.to(targets).emit('item:updated', { orderId, sessionId, tableId, item });
+      io.to(targets).emit('item:updated', {
+        orderId,
+        sessionId,
+        tableId,
+        item,
+      });
     },
 
     emitSessionClosed: ({ session, table }) => {
@@ -214,6 +277,9 @@ export function createSocketGateway(options: SocketGatewayOptions): SocketGatewa
         SOCKET_ROOMS.kds(),
         SOCKET_ROOMS.session(session.id),
       ]).emit('session:closed', { session, table });
+      io.in(SOCKET_ROOMS.session(session.id)).socketsLeave(
+        SOCKET_ROOMS.session(session.id),
+      );
     },
   };
 

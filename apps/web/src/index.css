@@ -1,5 +1,29 @@
 @import "tailwindcss";
 
+.login-panel { max-width: 440px; margin: 48px auto; }
+.login-panel form, .editor-dialog form { display: grid; gap: 16px; }
+.login-panel label, .editor-dialog label, .admin-toolbar label { display: grid; gap: 5px; }
+.login-panel input, .editor-dialog input, .editor-dialog select, .admin-toolbar input, .admin-toolbar select { border: 1px solid var(--line); background: white; border-radius: 6px; padding: 10px 12px; width: 100%; }
+.page-heading, .admin-toolbar, .inline-actions, .staff-info { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.page-heading { justify-content: space-between; margin-bottom: 24px; }
+.page-heading h1, .login-panel h1 { font-size: 28px; font-weight: 750; }
+.page-wrap { width: 100%; min-width: 0; }
+.staff-info { margin-left: auto; font-size: 12px; }
+.admin-toolbar { margin: 24px 0; align-items: end; }
+.admin-live > .panel, .customer-shell > .panel { margin: 20px 0; }
+.notice.error { background: var(--red-soft); color: var(--red); }
+.notice.success { background: var(--green-soft); color: var(--green); }
+.table-scroll { overflow-x: auto; }
+.admin-live table { width: 100%; border-collapse: collapse; text-align: left; }
+.admin-live th, .admin-live td { padding: 14px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+.table-qr { display: grid; gap: 8px; justify-items: start; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 100; background: #16241faa; display: flex; justify-content: center; align-items: center; padding: 20px; }
+.editor-dialog { width: min(100%, 600px); max-height: 90vh; overflow-y: auto; }
+.kds-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px; }
+.kds-grid form { display: grid; gap: 10px; margin-top: 16px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+@media (max-width: 700px) { .staff-info { width: 100%; margin-left: 0; } .admin-toolbar > label { width: 100%; } }
+
 :root {
   --paper: #f5f3ed;
   --card: #ffffff;

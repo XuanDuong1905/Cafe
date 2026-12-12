@@ -1,46 +1,14 @@
-# Quản lý quán cà phê (G18 Coffee)
+# G18 Coffee — Quản lý quán cà phê
 
-Ứng dụng web quản lý quán cà phê theo mô hình O2O tại bàn qua mã QR, gồm 4 khu vực vai trò (`Khách hàng`, `Phục vụ POS`, `Pha chế KDS`, `Quản lý`) trên một nền mã monorepo (`@cafe/contracts`, `@cafe/api`, `@cafe/web`).
+Ứng dụng React + Express + Socket.IO, dùng PostgreSQL/Prisma lưu đơn, lượt phục vụ, hóa đơn, tài khoản; Redis lưu yêu cầu chờ duyệt và khóa thao tác. Gồm thực đơn QR cho khách, POS cho phục vụ, KDS cho pha chế và Admin cho quản lý.
 
----
+## Chạy ứng dụng đầy đủ
 
-## 1. Hướng dẫn chạy web nhanh (không cần Docker / PostgreSQL / Redis)
-
-Phù hợp để chạy thử giao diện 4 khu vực và kiểm thử luồng API `service` ngay trên máy cá nhân (API tự động dùng kho lưu tạm `InMemory` khi chưa có `.env`).
-
-**Yêu cầu:** Node.js `>= 22.12` và `npm`.
-
-Từ thư mục gốc của repo, chạy lần lượt:
+Yêu cầu Node.js >= 22.12, npm và Docker Compose, hoặc PostgreSQL + Redis có sẵn. Trên Windows dùng `npm.cmd` nếu PowerShell chặn `npm.ps1`.
 
 ```powershell
-npm install
-npm run db:generate
-npm run dev
-```
-
-> **Lưu ý trên Windows PowerShell:** Nếu PowerShell báo lỗi chặn script `npm.ps1` (`Execution_Policies`), hãy thay `npm` bằng `npm.cmd`:
-> ```powershell
-> npm.cmd install
-> npm.cmd run db:generate
-> npm.cmd run dev
-> ```
-
-Sau khi khởi động thành công, mở trình duyệt tại:
-- **Khách hàng (mặc định):** http://localhost:5173/menu
-- **Phục vụ POS:** http://localhost:5173/pos
-- **Pha chế KDS:** http://localhost:5173/kds
-- **Quản lý (Admin):** http://localhost:5173/admin
-- **Kiểm tra API:** http://127.0.0.1:3001/api/health và http://127.0.0.1:3001/api/tables/QR-B01/access
-
----
-
-## 2. Chạy đầy đủ với PostgreSQL & Redis (Docker Compose)
-
-Khi cần kết nối cơ sở dữ liệu thật (PostgreSQL + Redis):
-
-```powershell
-Copy-Item .env.example .env
 npm ci
+Copy-Item .env.example .env
 docker compose up -d --wait
 npm run db:generate
 npm run db:migrate
@@ -48,39 +16,78 @@ npm run db:seed
 npm run dev
 ```
 
-- Trên macOS/Linux, dùng `cp .env.example .env` ở bước đầu.
-- Nếu đã có PostgreSQL/Redis sẵn trên máy, cập nhật `DATABASE_URL` và `REDIS_URL` trong `.env`.
-- Dừng container local bằng `docker compose down`.
-- Khởi động lại `npm run dev` sau khi sửa code backend API.
+Trên macOS/Linux dùng `cp .env.example .env`. Nếu dùng cơ sở dữ liệu có sẵn, đặt `DATABASE_URL` và `REDIS_URL` trong `.env`, bỏ bước Docker. Không chạy seed trên dữ liệu vận hành: seed cập nhật lại món và ba tài khoản mẫu.
 
----
+| Khu vực | Địa chỉ | Tài khoản mẫu / mật khẩu |
+| --- | --- | --- |
+| Khách | http://localhost:5173/menu?qr=QR-B01 | Không cần đăng nhập |
+| Phục vụ POS | http://localhost:5173/pos | `server` / `Server@123` |
+| Pha chế KDS | http://localhost:5173/kds | `barista` / `Barista@123` |
+| Quản lý | http://localhost:5173/admin | `manager` / `Manager@123` |
 
-## 3. Lệnh kiểm tra (Typecheck, Build & Test)
+Dùng các cửa sổ riêng hoặc tab riêng để đăng nhập nhiều vai trò. Token nhân viên lưu trong `sessionStorage` theo tab. Khách lưu thông tin sở hữu yêu cầu/lượt theo mã QR trong `localStorage` để khôi phục sau khi tải lại trang. Truy cập `/menu` thiếu QR sẽ yêu cầu quét QR tại bàn.
+
+Đặt `JWT_SECRET` thành chuỗi ngẫu nhiên ổn định; có thể tạo bằng `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Phiên đăng nhập có hạn 8 giờ và được kiểm tra lại trong cơ sở dữ liệu trên mỗi request. Đăng xuất, khóa tài khoản, đổi vai trò hoặc mật khẩu sẽ thu hồi phiên. Không cấu hình secret trong development sẽ tạo secret tạm, làm token cũ mất hiệu lực sau khi khởi động lại API.
+
+Nếu không có `DATABASE_URL`, API `service` vẫn có thể chạy trong bộ nhớ cho phát triển riêng mô-đun. Để sử dụng giao diện, đăng nhập, quản trị và thanh toán đầy đủ phải cấu hình PostgreSQL và chạy migration/seed. Khi đã cấu hình PostgreSQL, lỗi kết nối được trả về; API không tự chuyển dữ liệu đơn sang bộ nhớ.
+
+## Luồng nghiệm thu
+
+1. Khách mở QR bàn, chọn hai ly và gửi yêu cầu. POS nhận yêu cầu; KDS chưa thấy món.
+2. Phục vụ duyệt. Khách nhận quyền truy cập đúng lượt; KDS nhận món đã lưu PostgreSQL.
+3. Pha chế chọn **Bắt đầu pha** → **Pha xong**. POS chọn **Xác nhận giao**.
+4. POS chọn số lượng 1, **Thu phần đã chọn**. Lượt vẫn mở; thu nốt phần còn lại sẽ đóng lượt, bàn về `EMPTY`.
+5. Quản lý xem tra cứu đơn, hóa đơn và doanh thu theo ngày Việt Nam. Tổng doanh thu tính theo thời điểm thu từng hóa đơn, số đơn hoàn tất theo thời điểm trả hết.
+6. Thử **Không thể phục vụ** kèm lý do. Khách xác nhận hủy và chọn món thay thế từ thực đơn. Nếu toàn bộ món đã hủy, POS dùng **Đóng lượt rỗng / toàn món hủy**.
+
+POS chỉ xác nhận thành công sau khi API trả kết quả. Thu tiền dùng `Idempotency-Key`, giữ đơn giá trên dòng món và kiểm tra số lượng chưa trả. Không đóng lượt khi bàn còn yêu cầu chờ duyệt. Biên nhận duyệt/gọi thêm được lưu cùng giao dịch để chống tạo trùng sau khi khởi động lại API. Khách lượt cũ không xem được đơn lượt mới.
+
+Socket.IO kiểm tra JWT và phiên nhân viên khi kết nối, tham gia phòng và định kỳ trong kết nối đang mở. Khóa tài khoản/đăng xuất ngắt kết nối nhân viên; đóng lượt loại khách khỏi phòng của lượt đó. Client tham gia lại phòng và tải lại dữ liệu khi kết nối lại, đồng thời tải định kỳ khi mất realtime.
+
+## Quản trị và QR
+
+Admin hỗ trợ thêm/sửa món, trạng thái bán, giá; cấu hình bàn/QR; cấp tài khoản, đổi vai trò và khóa/mở khóa; lọc đơn theo ngày/bàn/trạng thái; xem hóa đơn và doanh thu. Không xóa món đã có giao dịch, không ngừng dùng bàn đang có lượt mở và không tự khóa/hạ quyền tài khoản quản lý đang dùng.
+
+QR tải xuống trỏ đến origin đang mở Admin. Khi demo bằng điện thoại, chạy Vite với `npm run dev -w @cafe/web -- --host 0.0.0.0`, mở Admin bằng địa chỉ LAN mà điện thoại truy cập được rồi tải QR. API vẫn có thể chỉ lắng nghe loopback vì Vite proxy chuyển tiếp REST/Socket.IO.
+
+## Kiểm tra
 
 ```powershell
 npm run db:generate
 npm run typecheck
 npm run build
-npm test -w @cafe/api
+npm test
+npm run test:integration
 ```
 
----
+`test:integration` dựng PostgreSQL 16 riêng bằng `embedded-postgres`, áp dụng toàn bộ migration và seed rồi kiểm tra API/Socket.IO thật. Không dùng hay xóa cơ sở dữ liệu trong `.env`. Dữ liệu test nằm trong `.test-data/`, các tiến trình test được dừng khi hoàn tất. Mặc định yêu cầu chờ duyệt dùng bộ nhớ trong kiểm thử; để kiểm tra Redis thật, đặt `REDIS_TEST_BINARY` đến executable `redis-server` trước khi chạy. Runner tạo cổng Redis riêng và tắt persistence.
 
-## 4. Cấu trúc repo và phân công
+```powershell
+# Nếu có executable Redis tại máy:
+$env:REDIS_TEST_BINARY = 'C:/tools/redis/redis-server.exe'
+npm run test:integration
 
-| Đường dẫn | Nội dung |
-| --- | --- |
-| `apps/web/src/areas/` | React + TypeScript + Tailwind CSS (`customer`, `pos`, `kds`, `admin`). |
-| `apps/api/src/modules/` | Express REST API (`auth`, `catalog`, `service`, `billing`, `reports`). |
-| `apps/api/src/realtime/` | Socket.IO Gateway phân phòng theo vai trò/phiên (`room:pos`, `room:kds`, `room:session:<id>`). |
-| `apps/api/prisma/` | Prisma schema, migration và seed dữ liệu mẫu. |
-| `packages/contracts/` | Kiểu TypeScript dùng chung (DTO, trạng thái, mã lỗi, sự kiện Socket.IO). |
-| `docs/pa03/BAO-CAO-PA03.md` | Báo cáo tổng hợp PA03 của nhóm. |
-| `docs/PHAN-CONG-HOAN-THIEN-APP.md` | Phân công chi tiết & hướng dẫn làm việc độc lập để hoàn thiện ứng dụng. |
+# Cài trình duyệt kiểm thử một lần:
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $pwd '.test-data/browsers'
+npx playwright install chromium
+npm run test:e2e
+```
 
-| Thành viên | Khu vực phụ trách chính |
-| --- | --- |
-| Cao Xuân Dương (TV1) | `service`, Socket.IO, `packages/contracts` và tích hợp. |
-| Nguyễn Hồ Quang Tiến (TV2) | `prisma`, `billing` và `reports`. |
-| Từ Quốc Nghĩa (TV3) | `auth`, `catalog` và khu vực `admin`. |
-| Lê Hùng Thắng (TV4) | Khu vực `customer`, `pos` và `kds`. |
+`test:e2e` dựng database riêng, chạy bộ integration rồi mở Chromium headless để kiểm tra khách/POS/KDS/Admin, mất kết nối, chia hóa đơn, QR, phân quyền, biểu mẫu và báo món không phục vụ được. Screenshot và trace khi lỗi nằm trong `test-results/`. Trên Linux, chạy embedded PostgreSQL bằng tài khoản thường.
+
+## Chạy bản build
+
+```powershell
+npm run build
+$env:NODE_ENV = 'production'
+npm start
+```
+
+Production yêu cầu `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` ít nhất 32 ký tự và `WEB_ORIGIN` đúng origin công khai. API phục vụ cả frontend trong `apps/web/dist`, hỗ trợ các đường dẫn `/menu`, `/pos`, `/kds`, `/admin`. `API_HOST` mặc định `127.0.0.1`; đặt phù hợp nếu chạy trong container hoặc qua reverse proxy. Dùng HTTPS khi triển khai trên Internet và thay mật khẩu tài khoản mẫu. Không bật header nhân viên development trên môi trường vận hành: production luôn bỏ qua `x-staff-role`.
+
+## Tài liệu
+
+- [Phân công và checklist hoàn thiện](docs/PHAN-CONG-HOAN-THIEN-APP.md)
+- [Báo cáo PA03](docs/pa03/BAO-CAO-PA03.md)
+- [API và quy tắc tích hợp](docs/API.md)
+- [Kết quả kiểm tra](docs/KIEM-THU-HOAN-THIEN.md)

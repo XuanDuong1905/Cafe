@@ -36,7 +36,11 @@ export function attachServiceContext() {
       request.header('x-idempotency-key')?.trim() ||
       undefined;
 
-    if (!req.staffUser && process.env.ALLOW_DEV_STAFF_HEADERS !== 'false') {
+    if (
+      !req.staffUser &&
+      process.env.NODE_ENV !== 'production' &&
+      process.env.ALLOW_DEV_STAFF_HEADERS === 'true'
+    ) {
       const rawRole = request.header('x-staff-role')?.trim().toUpperCase();
       const rawId = request.header('x-staff-id')?.trim();
       if (rawRole && VALID_STAFF_ROLES.has(rawRole as StaffRole)) {

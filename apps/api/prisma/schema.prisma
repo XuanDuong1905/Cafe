@@ -255,3 +255,11 @@ model StaffSession {
 
   @@index([staffId, revokedAt])
 }
+
+// Durable service receipts are committed atomically with their order changes.
+model ServiceReceipt {
+  key         String   @id
+  fingerprint String
+  result      Json
+  createdAt   DateTime @default(now())
+}

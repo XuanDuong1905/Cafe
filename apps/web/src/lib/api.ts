@@ -1,0 +1,85 @@
+import type { ApiError, LoginResponse, StaffDto } from '@cafe/contracts';
+
+export class ApiFailure extends Error {
+  constructor(
+    public status: number,
+    public error: ApiError,
+  ) {
+    super(`${error.message} (${error.code})`);
+  }
+}
+export const getToken = () => sessionStorage.getItem('cafe:staff-token') || '';
+export function getStaff(): StaffDto | null {
+  try {
+    return JSON.parse(
+      sessionStorage.getItem('cafe:staff') || 'null',
+    ) as StaffDto | null;
+  } catch {
+    return null;
+  }
+}
+export function saveLogin(value: LoginResponse) {
+  sessionStorage.setItem('cafe:staff-token', value.token);
+  sessionStorage.setItem('cafe:staff', JSON.stringify(value.staff));
+  window.dispatchEvent(new Event('cafe:auth'));
+}
+export function clearLogin() {
+  sessionStorage.removeItem('cafe:staff-token');
+  sessionStorage.removeItem('cafe:staff');
+  window.dispatchEvent(new Event('cafe:auth'));
+}
+type ApiOptions = RequestInit & {
+  customer?: boolean;
+  sessionToken?: string;
+  pendingToken?: string;
+};
+export async function apiRequest<T>(
+  path: string,
+  options: ApiOptions = {},
+): Promise<T> {
+  const { customer, sessionToken, pendingToken, ...init } = options;
+  const headers = new Headers(init.headers);
+  headers.set('Content-Type', 'application/json');
+  if (!customer && getToken())
+    headers.set('Authorization', `Bearer ${getToken()}`);
+  if (sessionToken) headers.set('x-session-token', sessionToken);
+  if (pendingToken) headers.set('x-pending-token', pendingToken);
+  const mutation =
+    init.method && !['GET', 'HEAD'].includes(init.method.toUpperCase());
+  // Retain the same key after transport/5xx errors, including reloads; clear after a definitive response.
+  const intent = `cafe:intent:${path}:${customer ? sessionToken || pendingToken || 'guest' : getToken()}:${init.body || ''}`;
+  if (mutation && !headers.has('Idempotency-Key')) {
+    const key = sessionStorage.getItem(intent) || crypto.randomUUID();
+    sessionStorage.setItem(intent, key);
+    headers.set('Idempotency-Key', key);
+  }
+  const response = await fetch(path, { ...init, headers });
+  if (!response.ok) {
+    if (mutation && response.status < 500 && response.status !== 409)
+      sessionStorage.removeItem(intent);
+    const error = (await response
+      .json()
+      .catch(() => ({
+        code: 'HTTP_ERROR',
+        message: 'Không thể xử lý yêu cầu.',
+      }))) as ApiError;
+    if (response.status === 401 && !customer) clearLogin();
+    throw new ApiFailure(response.status, error);
+  }
+  const result =
+    response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+  if (mutation) sessionStorage.removeItem(intent);
+  return result;
+}
+export const money = (value: number) =>
+  new Intl.NumberFormat('vi-VN', {
+    style: 'currency',
+    currency: 'VND',
+    maximumFractionDigits: 0,
+  }).format(value);
+export const timeAgo = (value: string) =>
+  `${Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 60000))} phút trước`;
+export const errorMessage = (error: unknown) =>
+  error instanceof Error
+    ? error.message
+    : 'Không thể kết nối. Vui lòng thử lại.';

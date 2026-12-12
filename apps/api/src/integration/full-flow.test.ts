@@ -1,0 +1,586 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { io, type Socket } from 'socket.io-client';
+import type {
+  ApproveOrderResponse,
+  CreateInvoiceResponse,
+  CreateOrderResponse,
+  KdsQueueResponse,
+  LoginResponse,
+  MenuResponse,
+  OrderDto,
+  PosOverviewResponse,
+  RevenueReportResponse,
+  SocketRoomJoinPayload,
+  TableAccessResponse,
+} from '@cafe/contracts';
+import { createApplication } from '../app.js';
+
+const runtime = createApplication();
+let base = '';
+const sockets: Socket[] = [];
+let server: LoginResponse, barista: LoginResponse, manager: LoginResponse;
+async function request<T>(
+  path: string,
+  options: {
+    method?: string;
+    body?: unknown;
+    token?: string;
+    session?: string;
+    pending?: string;
+    key?: string;
+    status?: number;
+  } = {},
+): Promise<T> {
+  const response = await fetch(`${base}/api${path}`, {
+    method: options.method || 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+      ...(options.session ? { 'x-session-token': options.session } : {}),
+      ...(options.pending ? { 'x-pending-token': options.pending } : {}),
+      ...(options.key ? { 'Idempotency-Key': options.key } : {}),
+    },
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  const text = await response.text();
+  assert.equal(
+    response.status,
+    options.status ?? 200,
+    `${options.method || 'GET'} ${path}: ${text}`,
+  );
+  return text ? (JSON.parse(text) as T) : (undefined as T);
+}
+async function socket(token?: string) {
+  const client = io(base, {
+    auth: token ? { token } : {},
+    transports: ['websocket'],
+    reconnection: false,
+  });
+  sockets.push(client);
+  await new Promise<void>((resolve, reject) => {
+    client.once('connect', resolve);
+    client.once('connect_error', reject);
+  });
+  return client;
+}
+async function join(client: Socket, payload: SocketRoomJoinPayload) {
+  return client.timeout(3000).emitWithAck('room:join', payload) as Promise<{
+    ok: boolean;
+  }>;
+}
+before(async () => {
+  await new Promise<void>((resolve) =>
+    runtime.server.listen(0, '127.0.0.1', resolve),
+  );
+  base = `http://127.0.0.1:${(runtime.server.address() as { port: number }).port}`;
+  server = await request('/auth/login', {
+    method: 'POST',
+    body: { username: 'server', password: 'Server@123' },
+  });
+  barista = await request('/auth/login', {
+    method: 'POST',
+    body: { username: 'barista', password: 'Barista@123' },
+  });
+  manager = await request('/auth/login', {
+    method: 'POST',
+    body: { username: 'manager', password: 'Manager@123' },
+  });
+});
+after(async () => {
+  for (const client of sockets) client.disconnect();
+  await runtime.close();
+});
+
+test('QR → pending → approved → KDS → served → split payment → close → reports, using PostgreSQL', async () => {
+  const menu = await request<MenuResponse>('/menu');
+  const dish = menu.items.find((item) => item.status === 'CON_MON')!;
+  assert.ok(dish.category && dish.description);
+  const guest = await socket();
+  assert.equal((await join(guest, { room: 'kds' })).ok, false);
+  const kds = await socket(barista.token);
+  assert.equal((await join(kds, { room: 'kds' })).ok, true);
+  assert.equal((await join(kds, { room: 'pos' })).ok, false);
+  let confirmations = 0;
+  kds.on('order:confirmed', () => confirmations++);
+  const key = randomUUID();
+  const input = {
+    qrCode: 'QR-B01',
+    items: [
+      {
+        menuItemId: dish.id,
+        quantity: 2,
+        expectedPriceVnd: dish.priceVnd,
+        note: 'Ít đá',
+      },
+    ],
+  };
+  const pending = await request<CreateOrderResponse>('/orders', {
+    method: 'POST',
+    body: input,
+    key,
+    status: 202,
+  });
+  assert.equal(pending.mode, 'PENDING');
+  if (pending.mode !== 'PENDING') return;
+  const replay = await request<CreateOrderResponse>('/orders', {
+    method: 'POST',
+    body: input,
+    key,
+    status: 202,
+  });
+  assert.deepEqual(replay, pending);
+  await request('/orders', {
+    method: 'POST',
+    body: { ...input, items: [{ ...input.items[0], quantity: 3 }] },
+    key,
+    status: 409,
+  });
+  assert.equal(
+    (
+      await request<KdsQueueResponse>('/service/kds/queue', {
+        token: barista.token,
+      })
+    ).queue.length,
+    0,
+  );
+  assert.equal(confirmations, 0);
+  assert.equal(
+    (
+      await join(guest, {
+        room: 'pending',
+        pendingRequestId: pending.request.id,
+        pendingToken: pending.pendingToken,
+      })
+    ).ok,
+    true,
+  );
+  await request(`/orders/${pending.request.id}/approve`, {
+    method: 'POST',
+    body: {},
+    token: barista.token,
+    status: 403,
+  });
+  const approved = await request<ApproveOrderResponse>(
+    `/orders/${pending.request.id}/approve`,
+    { method: 'POST', body: {}, token: server.token, key: randomUUID() },
+  );
+  const recovered = await request<ApproveOrderResponse & { mode: string }>(
+    `/order-requests/${pending.request.id}`,
+    { pending: pending.pendingToken },
+  );
+  assert.equal(recovered.sessionToken, approved.sessionToken);
+  await request(`/order-requests/${pending.request.id}`, {
+    pending: 'wrong-token',
+    status: 403,
+  });
+  // A second worker can recover the committed approval without the original pending store.
+  const second = createApplication({ databaseEnabled: true });
+  const durable = await second.flow.getRequestStatus(
+    pending.request.id,
+    pending.pendingToken,
+  );
+  assert.equal(durable.mode, 'APPROVED');
+  await second.close();
+  const again = await request<ApproveOrderResponse>(
+    `/orders/${pending.request.id}/approve`,
+    { method: 'POST', body: {}, token: server.token, key: randomUUID() },
+  );
+  assert.equal(again.order.id, approved.order.id);
+  assert.equal(
+    (
+      await request<KdsQueueResponse>('/service/kds/queue', {
+        token: barista.token,
+      })
+    ).queue.length,
+    1,
+  );
+  assert.equal(
+    (await request<TableAccessResponse>('/tables/QR-B01/access')).order,
+    null,
+  );
+  assert.equal(
+    (
+      await request<TableAccessResponse>('/tables/QR-B01/access', {
+        session: approved.sessionToken,
+      })
+    ).order?.id,
+    approved.order.id,
+  );
+  assert.equal(
+    (
+      await join(guest, {
+        room: 'session',
+        sessionId: approved.session.id,
+        sessionToken: approved.sessionToken,
+      })
+    ).ok,
+    true,
+  );
+  const item = approved.order.items[0];
+  await request('/invoices', {
+    method: 'POST',
+    token: server.token,
+    body: { orderId: approved.order.id, paymentMethod: 'CASH' },
+    status: 409,
+  });
+  await request(`/order-items/${item.id}/status`, {
+    method: 'PATCH',
+    token: barista.token,
+    body: { status: 'PREPARING' },
+  });
+  await request(`/order-items/${item.id}/status`, {
+    method: 'PATCH',
+    token: barista.token,
+    body: { status: 'READY' },
+  });
+  await request(`/order-items/${item.id}/served`, {
+    method: 'POST',
+    token: server.token,
+    body: {},
+  });
+  const invoiceKey = randomUUID();
+  const invoiceBody = {
+    orderId: approved.order.id,
+    paymentMethod: 'CASH',
+    allocations: [{ orderItemId: item.id, quantity: 1 }],
+  };
+  const partial = await request<CreateInvoiceResponse>('/invoices', {
+    method: 'POST',
+    token: server.token,
+    body: invoiceBody,
+    key: invoiceKey,
+    status: 201,
+  });
+  assert.equal(partial.closedSession, false);
+  assert.equal(partial.order.remainingVnd, dish.priceVnd);
+  const duplicate = await request<CreateInvoiceResponse>('/invoices', {
+    method: 'POST',
+    token: server.token,
+    body: invoiceBody,
+    key: invoiceKey,
+    status: 201,
+  });
+  assert.equal(duplicate.invoice.id, partial.invoice.id);
+  const final = await request<CreateInvoiceResponse>('/invoices', {
+    method: 'POST',
+    token: server.token,
+    body: invoiceBody,
+    key: randomUUID(),
+    status: 201,
+  });
+  assert.equal(final.closedSession, true);
+  assert.equal(final.table.status, 'EMPTY');
+  assert.equal(final.order.status, 'PAID');
+  await request(`/orders/${approved.order.id}`, {
+    session: approved.sessionToken,
+    status: 403,
+  });
+  const date = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+  }).format(new Date());
+  const report = await request<RevenueReportResponse>(
+    `/reports/revenue?from=${date}&to=${date}`,
+    { token: manager.token },
+  );
+  assert.equal(report.totalRevenueVnd, dish.priceVnd * 2);
+  assert.equal(report.paymentCount, 2);
+  assert.equal(report.completedOrderCount, 1);
+  assert.equal(
+    (
+      await request<PosOverviewResponse>('/service/pos/overview', {
+        token: server.token,
+      })
+    ).openOrders.length,
+    0,
+  );
+});
+
+test('admin CRUD validates role, locks live tables, hides discontinued dishes, and revokes sessions immediately', async () => {
+  await request('/admin/accounts', { token: server.token, status: 403 });
+  const forged = await fetch(`${base}/api/admin/accounts`, {
+    headers: { 'x-staff-role': 'MANAGER' },
+  });
+  assert.equal(forged.status, 401);
+  await request('/auth/login', {
+    method: 'POST',
+    body: { username: 'manager', password: 'wrong' },
+    status: 401,
+  });
+  const account = await request<{ id: string }>('/admin/accounts', {
+    method: 'POST',
+    token: manager.token,
+    body: {
+      username: 'test-server',
+      fullName: 'Test server',
+      role: 'SERVER',
+      isActive: true,
+      password: 'Testing@123',
+    },
+    status: 201,
+  });
+  const login = await request<LoginResponse>('/auth/login', {
+    method: 'POST',
+    body: { username: 'test-server', password: 'Testing@123' },
+  });
+  const connection = await socket(login.token);
+  assert.equal((await join(connection, { room: 'pos' })).ok, true);
+  const disconnected = new Promise<void>((resolve) =>
+    connection.once('disconnect', () => resolve()),
+  );
+  await request(`/admin/accounts/${account.id}`, {
+    method: 'PATCH',
+    token: manager.token,
+    body: { isActive: false },
+  });
+  await disconnected;
+  await request('/auth/me', { token: login.token, status: 401 });
+  await request('/auth/login', {
+    method: 'POST',
+    body: { username: 'test-server', password: 'Testing@123' },
+    status: 401,
+  });
+  const category = (await runtime.prisma.category.findFirstOrThrow()).id;
+  const item = await request<{ id: string }>('/admin/menu-items', {
+    method: 'POST',
+    token: manager.token,
+    body: {
+      code: 'TEST-ITEM',
+      name: 'Món thử',
+      priceVnd: 15000,
+      categoryId: category,
+      status: 'CON_MON',
+    },
+    status: 201,
+  });
+  await request(`/admin/menu-items/${item.id}`, {
+    method: 'PATCH',
+    token: manager.token,
+    body: { status: 'NGUNG_BAN' },
+  });
+  assert.equal(
+    (await request<MenuResponse>('/menu')).items.some(
+      (row) => row.id === item.id,
+    ),
+    false,
+  );
+  await request(`/admin/menu-items/${item.id}`, {
+    method: 'DELETE',
+    token: manager.token,
+    status: 204,
+  });
+  const table = await request<{ id: string }>('/admin/tables', {
+    method: 'POST',
+    token: manager.token,
+    body: {
+      code: 'TEST',
+      name: 'Bàn thử',
+      area: 'Test',
+      qrCode: 'QR-TEST',
+      operationalStatus: 'ACTIVE',
+    },
+    status: 201,
+  });
+  await request(`/admin/tables/${table.id}`, {
+    method: 'PATCH',
+    token: manager.token,
+    body: { operationalStatus: 'INACTIVE' },
+  });
+  await request('/tables/QR-TEST/access', { status: 403 });
+  const activeItem = (await request<MenuResponse>('/menu')).items.find(
+    (item) => item.status === 'CON_MON',
+  )!;
+  const pending = await request<CreateOrderResponse>('/orders', {
+    method: 'POST',
+    body: {
+      qrCode: 'QR-B02',
+      items: [{ menuItemId: activeItem.id, quantity: 1 }],
+    },
+    status: 202,
+  });
+  assert.equal(pending.mode, 'PENDING');
+  if (pending.mode !== 'PENDING') return;
+  const approved = await request<ApproveOrderResponse>(
+    `/orders/${pending.request.id}/approve`,
+    { method: 'POST', token: server.token, body: {} },
+  );
+  await request(`/admin/tables/${approved.order.tableId}`, {
+    method: 'PATCH',
+    token: manager.token,
+    body: { operationalStatus: 'INACTIVE' },
+    status: 409,
+  });
+  await request(`/admin/menu-items/${activeItem.id}`, {
+    method: 'DELETE',
+    token: manager.token,
+    status: 409,
+  });
+  await request(
+    `/orders/${approved.order.id}/items/${approved.order.items[0].id}`,
+    { method: 'PATCH', session: approved.sessionToken, body: { cancel: true } },
+  );
+  await request(`/sessions/${approved.session.id}/close-empty`, {
+    method: 'POST',
+    token: server.token,
+    body: {},
+  });
+  const me = await request<LoginResponse>('/auth/login', {
+    method: 'POST',
+    body: { username: 'barista', password: 'Barista@123' },
+  });
+  await request('/auth/logout', {
+    method: 'POST',
+    token: me.token,
+    body: {},
+    status: 204,
+  });
+  await request('/auth/me', { token: me.token, status: 401 });
+});
+
+test('durable add-on replay, unavailable resolution, pending requests and concurrent collection preserve balances', async () => {
+  const dish = (await request<MenuResponse>('/menu')).items.find(
+    (item) => item.status === 'CON_MON',
+  )!;
+  const pending = await request<CreateOrderResponse>('/orders', {
+    method: 'POST',
+    body: { qrCode: 'QR-B06', items: [{ menuItemId: dish.id, quantity: 2 }] },
+    status: 202,
+  });
+  assert.equal(pending.mode, 'PENDING');
+  if (pending.mode !== 'PENDING') return;
+  const approved = await request<ApproveOrderResponse>(
+    `/orders/${pending.request.id}/approve`,
+    { method: 'POST', token: server.token, body: {} },
+  );
+  const addKey = randomUUID();
+  const addBody = { items: [{ menuItemId: dish.id, quantity: 1 }] };
+  const updated = await request<OrderDto>(
+    `/orders/${approved.order.id}/items`,
+    {
+      method: 'POST',
+      session: approved.sessionToken,
+      body: addBody,
+      key: addKey,
+      status: 201,
+    },
+  );
+  const second = createApplication({ databaseEnabled: true });
+  const replay = await second.flow.addItemsToOrder(approved.order.id, addBody, {
+    sessionToken: approved.sessionToken,
+    idempotencyKey: addKey,
+  });
+  assert.equal(replay.items.length, 2);
+  await second.close();
+  const first = updated.items[0],
+    unavailable = updated.items[1];
+  await request(`/order-items/${unavailable.id}/unavailable`, {
+    method: 'POST',
+    token: barista.token,
+    body: { reason: 'Hết nguyên liệu' },
+  });
+  await request('/invoices', {
+    method: 'POST',
+    token: server.token,
+    body: { orderId: updated.id, paymentMethod: 'CASH' },
+    status: 409,
+  });
+  await request(`/orders/${updated.id}/items/${unavailable.id}`, {
+    method: 'PATCH',
+    session: approved.sessionToken,
+    body: { cancel: true },
+  });
+  await request(`/order-items/${first.id}/status`, {
+    method: 'PATCH',
+    token: barista.token,
+    body: { status: 'PREPARING' },
+  });
+  await request(`/order-items/${first.id}/status`, {
+    method: 'PATCH',
+    token: barista.token,
+    body: { status: 'READY' },
+  });
+  await request(`/order-items/${first.id}/served`, {
+    method: 'POST',
+    token: server.token,
+    body: {},
+  });
+  const extra = await request<CreateOrderResponse>('/orders', {
+    method: 'POST',
+    body: { qrCode: 'QR-B06', items: [{ menuItemId: dish.id, quantity: 1 }] },
+    status: 202,
+  });
+  assert.equal(extra.mode, 'PENDING');
+  if (extra.mode !== 'PENDING') return;
+  await request('/invoices', {
+    method: 'POST',
+    token: server.token,
+    body: { orderId: updated.id, paymentMethod: 'CASH' },
+    key: randomUUID(),
+    status: 409,
+  });
+  assert.equal(
+    await runtime.prisma.invoice.count({ where: { orderId: updated.id } }),
+    0,
+  );
+  assert.equal(
+    (
+      await runtime.prisma.orderItem.findUniqueOrThrow({
+        where: { id: first.id },
+      })
+    ).paidQuantity,
+    0,
+  );
+  await request(`/orders/${extra.request.id}/cancel`, {
+    method: 'POST',
+    pending: extra.pendingToken,
+    body: {},
+  });
+  const collect = () =>
+    fetch(`${base}/api/invoices`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${server.token}`,
+        'Idempotency-Key': randomUUID(),
+      },
+      body: JSON.stringify({ orderId: updated.id, paymentMethod: 'CASH' }),
+    });
+  const responses = await Promise.all([collect(), collect()]);
+  assert.equal(
+    responses.filter((response) => response.status === 201).length,
+    1,
+  );
+  assert.equal(
+    responses.filter((response) => response.status === 409).length,
+    1,
+  );
+  assert.equal(
+    await runtime.prisma.invoice.count({ where: { orderId: updated.id } }),
+    1,
+  );
+  assert.equal(
+    (
+      await runtime.prisma.orderItem.findUniqueOrThrow({
+        where: { id: first.id },
+      })
+    ).paidQuantity,
+    2,
+  );
+  // Keep the fixture totals used by the browser acceptance scenario independent of this concurrency test.
+  await runtime.prisma.$transaction(async (db) => {
+    await db.invoiceAllocation.deleteMany({
+      where: { invoice: { orderId: updated.id } },
+    });
+    await db.invoice.deleteMany({ where: { orderId: updated.id } });
+    await db.orderItemAuditLog.deleteMany({
+      where: { orderItem: { orderId: updated.id } },
+    });
+    await db.orderItem.deleteMany({ where: { orderId: updated.id } });
+    await db.order.delete({ where: { id: updated.id } });
+    await db.sessionAccess.deleteMany({
+      where: { sessionId: updated.sessionId },
+    });
+    await db.serviceSession.delete({ where: { id: updated.sessionId } });
+  });
+});

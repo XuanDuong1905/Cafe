@@ -16,7 +16,7 @@ import {
   type BillingTransaction,
 } from './repository.js';
 
-function mapOrderItem(row: {
+export function mapOrderItem(row: {
   id: string;
   orderId: string;
   menuItemId: string;
@@ -46,7 +46,7 @@ function mapOrderItem(row: {
   };
 }
 
-function mapOrder(row: {
+export function mapOrder(row: {
   id: string;
   sessionId: string;
   tableId: string;
@@ -73,7 +73,7 @@ function mapOrder(row: {
   };
 }
 
-function mapSession(
+export function mapSession(
   row: {
     id: string;
     tableId: string;
@@ -99,7 +99,7 @@ function mapSession(
   };
 }
 
-function mapTable(row: {
+export function mapTable(row: {
   id: string;
   code: string;
   name: string;
@@ -182,7 +182,9 @@ async function loadOrderContext(
 export class PrismaBillingRepository implements BillingRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
-  public async runInTransaction<T>(fn: (tx: BillingTransaction) => Promise<T>): Promise<T> {
+  public async runInTransaction<T>(
+    fn: (tx: BillingTransaction) => Promise<T>,
+  ): Promise<T> {
     return this.prisma.$transaction(async (prismaTx) => {
       const tx: BillingTransaction = {
         findInvoiceByIdempotencyKey: async (key) => {
@@ -263,7 +265,9 @@ export class PrismaBillingRepository implements BillingRepository {
             where: { id: orderId },
             data: {
               status,
-              ...(paidAt !== undefined ? { paidAt: paidAt ? new Date(paidAt) : null } : {}),
+              ...(paidAt !== undefined
+                ? { paidAt: paidAt ? new Date(paidAt) : null }
+                : {}),
             },
             include: {
               items: { orderBy: { createdAt: 'asc' } },
@@ -307,7 +311,9 @@ export class PrismaBillingRepository implements BillingRepository {
         reloadOrderContext: async (orderId) => {
           const ctx = await loadOrderContext(prismaTx, orderId);
           if (!ctx) {
-            throw new Error(`Order ${orderId} disappeared during billing transaction`);
+            throw new Error(
+              `Order ${orderId} disappeared during billing transaction`,
+            );
           }
           return ctx;
         },

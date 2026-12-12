@@ -72,7 +72,9 @@ function enumerateDateKeys(fromUtc: Date, toExclusiveUtc: Date): string[] {
 export class ReportsService {
   constructor(private readonly repository: ReportsRepository) {}
 
-  public async getOrdersReport(query: OrdersReportQuery): Promise<OrdersReportResponse> {
+  public async getOrdersReport(
+    query: OrdersReportQuery,
+  ): Promise<OrdersReportResponse> {
     const fromRaw = query.from?.trim() || undefined;
     const toRaw = query.to?.trim() || undefined;
     const tableId = query.tableId?.trim() || undefined;
@@ -87,8 +89,12 @@ export class ReportsService {
       );
     }
 
-    const fromUtc = fromRaw ? parseVietnamDateStartUtc(fromRaw, 'from') : undefined;
-    const toStartUtc = toRaw ? parseVietnamDateStartUtc(toRaw, 'to') : undefined;
+    const fromUtc = fromRaw
+      ? parseVietnamDateStartUtc(fromRaw, 'from')
+      : undefined;
+    const toStartUtc = toRaw
+      ? parseVietnamDateStartUtc(toRaw, 'to')
+      : undefined;
 
     if (fromUtc && toStartUtc && fromUtc.getTime() > toStartUtc.getTime()) {
       throw new ServiceError(
@@ -99,7 +105,9 @@ export class ReportsService {
       );
     }
 
-    const toExclusiveUtc = toStartUtc ? new Date(toStartUtc.getTime() + DAY_MS) : undefined;
+    const toExclusiveUtc = toStartUtc
+      ? new Date(toStartUtc.getTime() + DAY_MS)
+      : undefined;
 
     const items = await this.repository.listOrders({
       fromUtc,
@@ -114,7 +122,9 @@ export class ReportsService {
     };
   }
 
-  public async getRevenueReport(query: Partial<RevenueReportQuery>): Promise<RevenueReportResponse> {
+  public async getRevenueReport(
+    query: Partial<RevenueReportQuery>,
+  ): Promise<RevenueReportResponse> {
     const from = typeof query.from === 'string' ? query.from.trim() : '';
     const to = typeof query.to === 'string' ? query.to.trim() : '';
 

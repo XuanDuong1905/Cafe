@@ -16,10 +16,15 @@ import {
 } from '../service/events.js';
 
 import type { BillingRepository } from './repository.js';
+import {
+  REDIS_KEYS,
+  type PendingRequestStore,
+} from '../service/pending-store.js';
 
 const VALID_PAYMENT_METHODS = new Set<PaymentMethod>(['CASH', 'BANK_TRANSFER']);
 
 export interface BillingServiceOptions {
+  pendingStore?: PendingRequestStore;
   repository: BillingRepository;
   publisher?: ServiceEventPublisher;
   now?: () => number;
@@ -44,11 +49,16 @@ function normalizeAllocations(
   const normalized: InvoiceAllocationInput[] = [];
 
   for (const entry of allocations) {
-    const orderItemId = typeof entry?.orderItemId === 'string' ? entry.orderItemId.trim() : '';
+    const orderItemId =
+      typeof entry?.orderItemId === 'string' ? entry.orderItemId.trim() : '';
     const quantity = entry?.quantity;
 
     if (!orderItemId) {
-      throw new ServiceError(400, 'VALIDATION_ERROR', 'Thiếu mã dòng món cần thanh toán.');
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Thiếu mã dòng món cần thanh toán.',
+      );
     }
     if (seen.has(orderItemId)) {
       throw new ServiceError(
@@ -58,7 +68,11 @@ function normalizeAllocations(
         { orderItemId },
       );
     }
-    if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity <= 0) {
+    if (
+      typeof quantity !== 'number' ||
+      !Number.isInteger(quantity) ||
+      quantity <= 0
+    ) {
       throw new ServiceError(
         400,
         'VALIDATION_ERROR',
@@ -81,7 +95,10 @@ function allocationsMatch(
   requested: InvoiceAllocationInput[] | undefined,
   existingOrderStatus: OrderStatus,
 ): boolean {
-  if (existing.orderId !== orderId || existing.paymentMethod !== paymentMethod) {
+  if (
+    existing.orderId !== orderId ||
+    existing.paymentMethod !== paymentMethod
+  ) {
     return false;
   }
   if (!requested) {
@@ -91,16 +108,20 @@ function allocationsMatch(
     return false;
   }
 
-  const map = new Map(existing.allocations.map((a) => [a.orderItemId, a.quantity]));
+  const map = new Map(
+    existing.allocations.map((a) => [a.orderItemId, a.quantity]),
+  );
   return requested.every((req) => map.get(req.orderItemId) === req.quantity);
 }
 
 export class BillingService {
+  private readonly pendingStore?: PendingRequestStore;
   private readonly repository: BillingRepository;
   private readonly publisher: ServiceEventPublisher;
   private readonly now: () => number;
 
   constructor(options: BillingServiceOptions) {
+    this.pendingStore = options.pendingStore;
     this.repository = options.repository;
     this.publisher = options.publisher ?? NOOP_SERVICE_EVENT_PUBLISHER;
     this.now = options.now ?? (() => Date.now());
@@ -111,9 +132,42 @@ export class BillingService {
     staff: StaffUserContext,
     idempotencyKey?: string,
   ): Promise<CreateInvoiceResponse> {
-    const orderId = typeof body?.orderId === 'string' ? body.orderId.trim() : '';
+    if (staff.role !== 'SERVER')
+      throw new ServiceError(403, 'FORBIDDEN', 'Chỉ phục vụ được thu tiền.');
+    if (!this.pendingStore)
+      return this.createInvoiceImpl(body, staff, idempotencyKey);
+    const order = body?.orderId
+      ? await this.repository.findOrderById(body.orderId)
+      : null;
+    if (!order) return this.createInvoiceImpl(body, staff, idempotencyKey);
+    const key = REDIS_KEYS.tableLock(order.tableId);
+    const token = await this.pendingStore.acquireLock(key, 60_000);
+    if (!token)
+      throw new ServiceError(
+        409,
+        'CONCURRENT_MODIFICATION',
+        'Bàn đang có thao tác khác, vui lòng thử lại.',
+      );
+    try {
+      return await this.createInvoiceImpl(body, staff, idempotencyKey);
+    } finally {
+      await this.pendingStore.releaseLock(key, token);
+    }
+  }
+
+  private async createInvoiceImpl(
+    body: CreateInvoiceBody,
+    staff: StaffUserContext,
+    idempotencyKey?: string,
+  ): Promise<CreateInvoiceResponse> {
+    const orderId =
+      typeof body?.orderId === 'string' ? body.orderId.trim() : '';
     if (!orderId) {
-      throw new ServiceError(400, 'VALIDATION_ERROR', 'Thiếu mã đơn hàng cần thanh toán.');
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Thiếu mã đơn hàng cần thanh toán.',
+      );
     }
 
     const paymentMethod = body?.paymentMethod;
@@ -132,7 +186,8 @@ export class BillingService {
       const context = await tx.getOrderContextForUpdate(orderId);
 
       if (normalizedIdemKey) {
-        const existingInvoice = await tx.findInvoiceByIdempotencyKey(normalizedIdemKey);
+        const existingInvoice =
+          await tx.findInvoiceByIdempotencyKey(normalizedIdemKey);
         if (existingInvoice) {
           const reloaded =
             existingInvoice.orderId === orderId && context
@@ -170,7 +225,11 @@ export class BillingService {
       }
 
       if (!context) {
-        throw new ServiceError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng cần thanh toán.');
+        throw new ServiceError(
+          404,
+          'ORDER_NOT_FOUND',
+          'Không tìm thấy đơn hàng cần thanh toán.',
+        );
       }
 
       const { order, session } = context;
@@ -192,7 +251,9 @@ export class BillingService {
         );
       }
 
-      const unresolvedItems = order.items.filter((item) => item.status === 'UNAVAILABLE');
+      const unresolvedItems = order.items.filter(
+        (item) => item.status === 'UNAVAILABLE',
+      );
       if (unresolvedItems.length > 0) {
         throw new ServiceError(
           409,
@@ -238,7 +299,11 @@ export class BillingService {
               400,
               'VALIDATION_ERROR',
               'Số lượng thanh toán vượt quá phần chưa thanh toán của dòng món.',
-              { orderItemId: item.id, requested: reqAlloc.quantity, remainingQty },
+              {
+                orderItemId: item.id,
+                requested: reqAlloc.quantity,
+                remainingQty,
+              },
             );
           }
 
@@ -288,7 +353,10 @@ export class BillingService {
         );
       }
 
-      const totalVnd = allocationsToBill.reduce((sum, a) => sum + a.lineTotalVnd, 0);
+      const totalVnd = allocationsToBill.reduce(
+        (sum, a) => sum + a.lineTotalVnd,
+        0,
+      );
       const nowIso = new Date(this.now()).toISOString();
 
       const invoice = await tx.createInvoiceWithAllocations({
@@ -308,17 +376,31 @@ export class BillingService {
         })),
       );
 
-      const addedByItemId = new Map(allocationsToBill.map((a) => [a.orderItemId, a.quantity]));
-      const activeItems = order.items.filter((item) => item.status !== 'CANCELLED');
+      const addedByItemId = new Map(
+        allocationsToBill.map((a) => [a.orderItemId, a.quantity]),
+      );
+      const activeItems = order.items.filter(
+        (item) => item.status !== 'CANCELLED',
+      );
       const allActiveItemsServedAndPaid =
         activeItems.length > 0 &&
         activeItems.every((item) => {
-          const newPaidQty = item.paidQuantity + (addedByItemId.get(item.id) ?? 0);
+          const newPaidQty =
+            item.paidQuantity + (addedByItemId.get(item.id) ?? 0);
           return item.status === 'SERVED' && newPaidQty === item.quantity;
         });
 
       let closedSession = false;
       if (allActiveItemsServedAndPaid) {
+        if (
+          this.pendingStore &&
+          (await this.pendingStore.listPendingRequests(order.tableId)).length
+        )
+          throw new ServiceError(
+            409,
+            'CONCURRENT_MODIFICATION',
+            'Bàn còn yêu cầu chờ duyệt. Hãy xử lý trước khi thu đủ và đóng lượt.',
+          );
         await tx.markOrderStatus(order.id, 'PAID', nowIso);
         await tx.closeSessionAndRevokeAccess({
           sessionId: session.id,
@@ -349,7 +431,9 @@ export class BillingService {
     if (!txOutcome.isReplay) {
       this.publisher.emitOrderUpdated({
         order: txOutcome.response.order,
-        reason: txOutcome.response.closedSession ? 'INVOICE_PAID_IN_FULL' : 'INVOICE_PARTIAL_PAID',
+        reason: txOutcome.response.closedSession
+          ? 'INVOICE_PAID_IN_FULL'
+          : 'INVOICE_PARTIAL_PAID',
       });
 
       if (txOutcome.response.closedSession) {
@@ -363,7 +447,9 @@ export class BillingService {
     return txOutcome.response;
   }
 
-  public async listOrderInvoices(orderId: string): Promise<OrderInvoicesResponse> {
+  public async listOrderInvoices(
+    orderId: string,
+  ): Promise<OrderInvoicesResponse> {
     const normalizedOrderId = orderId.trim();
     if (!normalizedOrderId) {
       throw new ServiceError(400, 'VALIDATION_ERROR', 'Thiếu mã đơn hàng.');
@@ -371,10 +457,15 @@ export class BillingService {
 
     const order = await this.repository.findOrderById(normalizedOrderId);
     if (!order) {
-      throw new ServiceError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn hàng.');
+      throw new ServiceError(
+        404,
+        'ORDER_NOT_FOUND',
+        'Không tìm thấy đơn hàng.',
+      );
     }
 
-    const invoices = await this.repository.listInvoicesByOrderId(normalizedOrderId);
+    const invoices =
+      await this.repository.listInvoicesByOrderId(normalizedOrderId);
     return {
       orderId: order.id,
       totalVnd: order.totalVnd,

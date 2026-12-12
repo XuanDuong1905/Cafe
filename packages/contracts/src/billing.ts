@@ -1,8 +1,4 @@
-import type {
-  OrderDto,
-  ServiceSessionDto,
-  TableDto,
-} from './index.js';
+import type { OrderDto, ServiceSessionDto, TableDto } from './index.js';
 
 export type PaymentMethod = 'CASH' | 'BANK_TRANSFER';
 

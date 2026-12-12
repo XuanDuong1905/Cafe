@@ -1,490 +1,706 @@
-import { useState } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
+import { QRCodeCanvas } from 'qrcode.react';
+import type {
+  AccountDto,
+  CategoryDto,
+  MenuItem,
+  OrderDto,
+  OrderInvoicesResponse,
+  OrdersReportResponse,
+  RevenueReportResponse,
+  TableDto,
+} from '@cafe/contracts';
+import { apiRequest, money } from '../../lib/api';
+import { useAction, useResource } from '../../lib/hooks';
 
-type AdminScreen = 'menu' | 'tables' | 'accounts' | 'orders' | 'revenue' | 'login';
-
-type DishStatus = 'CON_MON' | 'TAM_HET' | 'NGUNG_BAN';
-
-interface AdminDish {
-  id: number;
-  category: string;
-  name: string;
-  price: number;
-  status: DishStatus;
-  hasTx: boolean;
+type Tab = 'menu-items' | 'tables' | 'accounts' | 'orders' | 'revenue';
+type Entity = 'menu-items' | 'tables' | 'accounts';
+interface Editor {
+  entity: Entity;
+  id?: string;
+  values: Record<string, string>;
 }
-
-interface AdminTable {
-  id: number;
-  code: string;
-  area: string;
-  qr: string;
-  active: boolean;
-  openSession: boolean;
-}
-
-interface AdminAccount {
-  id: number;
-  username: string;
-  name: string;
-  role: 'QUAN_LY' | 'PHUC_VU' | 'PHA_CHE';
-  active: boolean;
-}
-
-interface AdminOrderRow {
-  code: string;
-  table: string;
-  created: string;
-  status: 'DA_THANH_TOAN' | 'DANG_MO' | 'DA_HUY';
-  total: number;
-  paid: number;
-  invoices: number;
-}
-
-const INITIAL_DISHES: AdminDish[] = [
-  { id: 12, category: 'Cà phê', name: 'Cà phê muối', price: 30000, status: 'CON_MON', hasTx: true },
-  { id: 14, category: 'Cà phê', name: 'Cà phê sữa đá', price: 30000, status: 'CON_MON', hasTx: true },
-  { id: 18, category: 'Cà phê', name: 'Bạc xỉu', price: 35000, status: 'TAM_HET', hasTx: true },
-  { id: 27, category: 'Trà', name: 'Trà đào cam sả', price: 35000, status: 'CON_MON', hasTx: true },
-  { id: 31, category: 'Đá xay', name: 'Matcha latte', price: 42000, status: 'NGUNG_BAN', hasTx: false },
-];
-
-const INITIAL_TABLES: AdminTable[] = [
-  { id: 1, code: 'Bàn 01', area: 'Tầng trệt', qr: 'QR-B01', active: true, openSession: false },
-  { id: 4, code: 'Bàn 04', area: 'Tầng trệt', qr: 'QR-B04', active: true, openSession: true },
-  { id: 7, code: 'Bàn 07', area: 'Ban công', qr: 'QR-B07', active: true, openSession: true },
-  { id: 9, code: 'Bàn 09', area: 'Ban công', qr: 'QR-B09', active: false, openSession: false },
-];
-
-const INITIAL_ACCOUNTS: AdminAccount[] = [
-  { id: 1, username: 'admin.duong', name: 'Cao Xuân Dương', role: 'QUAN_LY', active: true },
-  { id: 2, username: 'pos.nghia', name: 'Từ Quốc Nghĩa', role: 'PHUC_VU', active: true },
-  { id: 3, username: 'kds.tien', name: 'Nguyễn Hồ Quang Tiến', role: 'PHA_CHE', active: true },
-  { id: 4, username: 'pos.thang', name: 'Lê Hùng Thắng', role: 'PHUC_VU', active: false },
-];
-
-const INITIAL_ORDERS: AdminOrderRow[] = [
-  { code: 'DH-20261202-01', table: 'Bàn 04', created: '2026-12-02 09:15', status: 'DA_THANH_TOAN', total: 95000, paid: 95000, invoices: 2 },
-  { code: 'DH-20261202-02', table: 'Bàn 07', created: '2026-12-02 10:05', status: 'DANG_MO', total: 70000, paid: 35000, invoices: 1 },
-  { code: 'DH-20261203-01', table: 'Bàn 01', created: '2026-12-03 14:20', status: 'DA_HUY', total: 0, paid: 0, invoices: 0 },
-];
-
-const NAV_ITEMS: Array<{ id: AdminScreen; label: string }> = [
-  { id: 'menu', label: 'Thực đơn & Giá bán' },
-  { id: 'tables', label: 'Bàn & Mã QR' },
-  { id: 'accounts', label: 'Tài khoản nhân viên' },
-  { id: 'orders', label: 'Tra cứu đơn hàng' },
-  { id: 'revenue', label: 'Thống kê doanh thu' },
-  { id: 'login', label: 'Đăng nhập' },
-];
-
-function fmtVnd(amount: number): string {
-  return `${amount.toLocaleString('vi-VN')}đ`;
-}
-
-export function Admin() {
-  const [screen, setScreen] = useState<AdminScreen>('menu');
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
-  const [dishes, setDishes] = useState<AdminDish[]>(INITIAL_DISHES);
-  const [tables, setTables] = useState<AdminTable[]>(INITIAL_TABLES);
-  const [accounts, setAccounts] = useState<AdminAccount[]>(INITIAL_ACCOUNTS);
-  const [revFrom, setRevFrom] = useState('2026-12-02');
-  const [revTo, setRevTo] = useState('2026-12-03');
-  const [appliedFrom, setAppliedFrom] = useState('2026-12-02');
-  const [appliedTo, setAppliedTo] = useState('2026-12-03');
-
-  const switchScreen = (next: AdminScreen) => {
-    setScreen(next);
-    setNotice('');
-    setError('');
+const today = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+function TableQr({ table }: { table: TableDto }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const url = `${window.location.origin}/menu?qr=${encodeURIComponent(table.qrCode)}`;
+  const download = () => {
+    const canvas = ref.current?.querySelector('canvas');
+    if (!canvas) return;
+    const anchor = document.createElement('a');
+    anchor.href = canvas.toDataURL('image/png');
+    anchor.download = `${table.code}-QR.png`;
+    anchor.click();
   };
-
-  const bumpPrice = (idx: number) => {
-    setDishes((prev) => {
-      const next = prev.map((d, i) => (i === idx ? { ...d, price: d.price + 5000 } : d));
-      const updated = next[idx];
-      if (updated) {
-        setError('');
-        setNotice(`Đã cập nhật giá "${updated.name}" thành ${fmtVnd(updated.price)}.`);
-      }
-      return next;
-    });
-  };
-
-  const cycleDishStatus = (idx: number) => {
-    const cycle: DishStatus[] = ['CON_MON', 'TAM_HET', 'NGUNG_BAN'];
-    setDishes((prev) => {
-      const next = prev.map((d, i) => {
-        if (i !== idx) return d;
-        const nextStatus = cycle[(cycle.indexOf(d.status) + 1) % cycle.length] ?? 'CON_MON';
-        return { ...d, status: nextStatus };
-      });
-      const updated = next[idx];
-      if (updated) {
-        setError('');
-        setNotice(`Đã cập nhật tình trạng món "${updated.name}".`);
-      }
-      return next;
-    });
-  };
-
-  const deleteDish = (idx: number) => {
-    const target = dishes[idx];
-    if (!target) return;
-    if (target.hasTx) {
-      setNotice('');
-      setError(`Không thể xóa "${target.name}" vì món đã có giao dịch. Vui lòng chuyển sang Ngừng bán.`);
-      return;
-    }
-    setDishes((prev) => prev.filter((_, i) => i !== idx));
-    setError('');
-    setNotice(`Đã xóa món "${target.name}".`);
-  };
-
-  const toggleTable = (idx: number) => {
-    const target = tables[idx];
-    if (!target) return;
-    if (target.active && target.openSession) {
-      setNotice('');
-      setError(`Không thể ngừng sử dụng ${target.code} khi đang có lượt phục vụ mở.`);
-      return;
-    }
-    const nextActive = !target.active;
-    setTables((prev) => prev.map((t, i) => (i === idx ? { ...t, active: nextActive } : t)));
-    setError('');
-    setNotice(`Đã cập nhật ${target.code} sang trạng thái ${nextActive ? 'Đang dùng' : 'Ngừng dùng'}.`);
-  };
-
-  const toggleAccount = (idx: number) => {
-    const target = accounts[idx];
-    if (!target) return;
-    const nextActive = !target.active;
-    setAccounts((prev) => prev.map((a, i) => (i === idx ? { ...a, active: nextActive } : a)));
-    setError('');
-    setNotice(
-      nextActive
-        ? `Đã mở khóa tài khoản ${target.username}.`
-        : `Đã khóa tài khoản ${target.username} và thu hồi các phiên đang hoạt động.`,
-    );
-  };
-
-  const invalidRange = appliedFrom > appliedTo;
-  const emptyRange = appliedFrom > '2026-12-03' || appliedTo < '2026-12-02';
-  const revTotal = invalidRange || emptyRange ? 0 : 130000;
-  const completedCount = invalidRange || emptyRange ? 0 : 1;
-  const txCount = invalidRange || emptyRange ? 0 : 3;
-
   return (
-    <div className="admin-shell">
-      <aside className="admin-sidebar">
-        <h4>Quản trị</h4>
-        {NAV_ITEMS.map((item) => (
+    <div className="table-qr" ref={ref}>
+      <QRCodeCanvas
+        value={url}
+        size={112}
+        marginSize={4}
+        title={`Mã QR ${table.name}`}
+      />
+      <a href={url} target="_blank" rel="noreferrer">
+        Mở thực đơn
+      </a>
+      <button onClick={download}>Tải QR</button>
+    </div>
+  );
+}
+export function Admin() {
+  const [tab, setTab] = useState<Tab>('menu-items');
+  const menu = useResource<{ items: MenuItem[] }>('/api/admin/menu-items');
+  const categories = useResource<{ items: CategoryDto[] }>(
+    '/api/admin/categories',
+  );
+  const tables = useResource<{ items: TableDto[] }>('/api/admin/tables');
+  const accounts = useResource<{ items: AccountDto[] }>('/api/admin/accounts');
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [tableId, setTableId] = useState('');
+  const [status, setStatus] = useState('');
+  const [query, setQuery] = useState(() =>
+    new URLSearchParams({ from: today(), to: today() }).toString(),
+  );
+  const reports = useResource<OrdersReportResponse>(
+    `/api/reports/orders?${query}`,
+  );
+  const revenue = useResource<RevenueReportResponse>(
+    `/api/reports/revenue?${query}`,
+  );
+  const reload = async () => {
+    await Promise.all([
+      menu.reload(),
+      categories.reload(),
+      tables.reload(),
+      accounts.reload(),
+      reports.reload(),
+      revenue.reload(),
+    ]);
+  };
+  const action = useAction(reload);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [details, setDetails] = useState<{
+    order: OrderDto;
+    invoices: OrderInvoicesResponse;
+  } | null>(null);
+  const [search, setSearch] = useState('');
+  const newEditor = (entity: Entity) =>
+    setEditor({
+      entity,
+      values:
+        entity === 'menu-items'
+          ? {
+              code: '',
+              name: '',
+              description: '',
+              priceVnd: '',
+              categoryId: categories.data?.items[0]?.id || '',
+              status: 'CON_MON',
+            }
+          : entity === 'tables'
+            ? {
+                code: '',
+                name: '',
+                area: 'Tầng trệt',
+                qrCode: '',
+                operationalStatus: 'ACTIVE',
+              }
+            : {
+                username: '',
+                fullName: '',
+                password: '',
+                role: 'SERVER',
+                isActive: 'true',
+              },
+    });
+  const edit = (entity: Entity, item: object & { id: string }) => {
+    const fields =
+      entity === 'menu-items'
+        ? ['code', 'name', 'description', 'priceVnd', 'categoryId', 'status']
+        : entity === 'tables'
+          ? ['code', 'name', 'area', 'qrCode', 'operationalStatus']
+          : ['username', 'fullName', 'role', 'isActive'];
+    const values: Record<string, string> = {};
+    for (const key of fields)
+      values[key] = String((item as Record<string, unknown>)[key] ?? '');
+    if (entity === 'accounts') values.password = '';
+    setEditor({ entity, id: item.id, values });
+  };
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (!editor) return;
+    const body: Record<string, unknown> = { ...editor.values };
+    if (editor.entity === 'menu-items') body.priceVnd = Number(body.priceVnd);
+    if (editor.entity === 'accounts') {
+      body.isActive = body.isActive === 'true';
+      if (!body.password) delete body.password;
+    }
+    void action.run(async () => {
+      await apiRequest(
+        `/api/admin/${editor.entity}${editor.id ? `/${editor.id}` : ''}`,
+        { method: editor.id ? 'PATCH' : 'POST', body: JSON.stringify(body) },
+      );
+      setEditor(null);
+    });
+  };
+  const options: Record<string, Array<[string, string]>> = {
+    categoryId:
+      categories.data?.items.map((item) => [item.id, item.name]) || [],
+    status: [
+      ['CON_MON', 'Còn món'],
+      ['TAM_HET', 'Tạm hết'],
+      ['NGUNG_BAN', 'Ngừng bán'],
+    ],
+    operationalStatus: [
+      ['ACTIVE', 'Đang sử dụng'],
+      ['INACTIVE', 'Ngừng dùng'],
+    ],
+    role: [
+      ['SERVER', 'Phục vụ'],
+      ['BARISTA', 'Pha chế'],
+      ['MANAGER', 'Quản lý'],
+    ],
+    isActive: [
+      ['true', 'Hoạt động'],
+      ['false', 'Đã khóa'],
+    ],
+  };
+  const labels: Record<string, string> = {
+    code: 'Mã',
+    name: 'Tên',
+    description: 'Mô tả',
+    priceVnd: 'Giá bán (VND)',
+    categoryId: 'Nhóm món',
+    status: 'Tình trạng bán',
+    area: 'Khu vực',
+    qrCode: 'Mã QR duy nhất',
+    operationalStatus: 'Tình trạng bàn',
+    username: 'Tên đăng nhập',
+    fullName: 'Họ tên',
+    password: 'Mật khẩu',
+    role: 'Vai trò',
+    isActive: 'Trạng thái tài khoản',
+  };
+  const error =
+    action.error ||
+    (tab === 'menu-items'
+      ? menu.error || categories.error
+      : tab === 'tables'
+        ? tables.error
+        : tab === 'accounts'
+          ? accounts.error
+          : tab === 'orders'
+            ? reports.error
+            : revenue.error);
+  return (
+    <div className="admin-live">
+      <div className="page-heading">
+        <div>
+          <span className="eyebrow">G18 COFFEE</span>
+          <h1>Quản lý quán</h1>
+        </div>
+        <button disabled={action.busy} onClick={() => void reload()}>
+          Tải lại dữ liệu
+        </button>
+      </div>
+      <nav className="category-tabs" aria-label="Quản trị">
+        {(
+          [
+            ['menu-items', 'Thực đơn'],
+            ['tables', 'Bàn & QR'],
+            ['accounts', 'Tài khoản'],
+            ['orders', 'Tra cứu đơn'],
+            ['revenue', 'Doanh thu'],
+          ] as [Tab, string][]
+        ).map(([key, label]) => (
           <button
-            key={item.id}
-            type="button"
-            className={`admin-nav-btn${screen === item.id ? ' active' : ''}`}
-            onClick={() => switchScreen(item.id)}
+            key={key}
+            className={tab === key ? 'active' : ''}
+            onClick={() => {
+              setTab(key);
+              setSearch('');
+            }}
           >
-            {item.label}
+            {label}
           </button>
         ))}
-      </aside>
-
-      <div className="admin-main">
-        {notice && <div className="notice-box">{notice}</div>}
-        {error && <div className="notice-box error">{error}</div>}
-
-        {screen === 'menu' && (
-          <>
-            <div className="admin-header">
-              <h2>Thực đơn & Giá bán</h2>
-            </div>
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Nhóm</th>
-                    <th>Tên món</th>
-                    <th>Giá bán</th>
-                    <th>Tình trạng</th>
-                    <th>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {dishes.map((d, idx) => (
-                    <tr key={d.id}>
-                      <td>{d.category}</td>
-                      <td>
-                        <strong>{d.name}</strong>
-                      </td>
-                      <td>{fmtVnd(d.price)}</td>
-                      <td>
-                        <span
-                          className={`tag${d.status === 'CON_MON' ? '' : d.status === 'TAM_HET' ? ' amber' : ' red'}`}
+      </nav>
+      {error && (
+        <p role="alert" className="notice error">
+          {error}
+        </p>
+      )}
+      {action.message && (
+        <p role="status" className="notice success">
+          {action.message}
+        </p>
+      )}
+      {['menu-items', 'tables', 'accounts'].includes(tab) && (
+        <div className="admin-toolbar">
+          <label>
+            Tìm kiếm
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          <button
+            className="primary-button"
+            disabled={action.busy}
+            onClick={() => newEditor(tab as Entity)}
+          >
+            Thêm mới
+          </button>
+        </div>
+      )}
+      {tab === 'menu-items' && (
+        <section className="panel table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Mã / Tên món</th>
+                <th>Nhóm</th>
+                <th>Giá</th>
+                <th>Tình trạng</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {menu.data?.items
+                .filter((item) =>
+                  `${item.code} ${item.name}`
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+                )
+                .map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <b>{item.name}</b>
+                      <p>{item.code}</p>
+                    </td>
+                    <td>{item.category?.name}</td>
+                    <td>{money(item.priceVnd)}</td>
+                    <td>
+                      {
+                        options.status.find(
+                          ([value]) => value === item.status,
+                        )?.[1]
+                      }
+                    </td>
+                    <td>
+                      <div className="inline-actions">
+                        <button
+                          disabled={action.busy}
+                          onClick={() => edit('menu-items', item)}
                         >
-                          {d.status === 'CON_MON'
-                            ? 'Còn món'
-                            : d.status === 'TAM_HET'
-                              ? 'Tạm hết'
-                              : 'Ngừng bán'}
-                        </span>
-                      </td>
-                      <td className="action-cell">
-                        <button type="button" className="btn" onClick={() => bumpPrice(idx)}>
-                          +5.000đ
+                          Sửa
                         </button>
-                        <button type="button" className="btn" onClick={() => cycleDishStatus(idx)}>
-                          Đổi tình trạng
-                        </button>
-                        <button type="button" className="btn danger" onClick={() => deleteDish(idx)}>
+                        <button
+                          disabled={action.busy}
+                          onClick={() => {
+                            if (window.confirm(`Xóa món ${item.name}?`))
+                              void action.run(() =>
+                                apiRequest(`/api/admin/menu-items/${item.id}`, {
+                                  method: 'DELETE',
+                                }),
+                              );
+                          }}
+                        >
                           Xóa
                         </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        {screen === 'tables' && (
-          <>
-            <div className="admin-header">
-              <h2>Bàn & Mã QR</h2>
-            </div>
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Bàn</th>
-                    <th>Khu vực</th>
-                    <th>Mã QR</th>
-                    <th>Lượt hiện tại</th>
-                    <th>Trạng thái</th>
-                    <th>Thao tác</th>
+                      </div>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {tables.map((t, idx) => (
-                    <tr key={t.id}>
-                      <td>
-                        <strong>{t.code}</strong>
-                      </td>
-                      <td>{t.area}</td>
-                      <td>
-                        <code>{t.qr}</code>
-                      </td>
-                      <td>
-                        {t.openSession ? (
-                          <span className="tag amber">Đang có khách</span>
-                        ) : (
-                          <span className="muted-inline">Trống</span>
-                        )}
-                      </td>
-                      <td>
-                        <span className={`tag${t.active ? '' : ' red'}`}>
-                          {t.active ? 'Đang dùng' : 'Ngừng dùng'}
-                        </span>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className={`btn ${t.active ? 'danger' : 'primary'}`}
-                          onClick={() => toggleTable(idx)}
-                        >
-                          {t.active ? 'Ngừng dùng' : 'Kích hoạt lại'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        {screen === 'accounts' && (
-          <>
-            <div className="admin-header">
-              <h2>Tài khoản nhân viên</h2>
-            </div>
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Tên đăng nhập</th>
-                    <th>Họ tên</th>
-                    <th>Vai trò</th>
-                    <th>Trạng thái</th>
-                    <th>Thao tác</th>
+                ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+      {tab === 'tables' && (
+        <section className="panel table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Bàn</th>
+                <th>Khu vực</th>
+                <th>Trạng thái</th>
+                <th>QR</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tables.data?.items
+                .filter((item) =>
+                  `${item.code} ${item.name} ${item.area}`
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+                )
+                .map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      {item.name}
+                      <p>{item.code}</p>
+                    </td>
+                    <td>{item.area}</td>
+                    <td>
+                      {item.operationalStatus} · {item.status}
+                    </td>
+                    <td>
+                      <TableQr table={item} />
+                    </td>
+                    <td>
+                      <button
+                        disabled={action.busy}
+                        onClick={() => edit('tables', item)}
+                      >
+                        Sửa
+                      </button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {accounts.map((a, idx) => (
-                    <tr key={a.id}>
-                      <td>
-                        <code>{a.username}</code>
-                      </td>
-                      <td>
-                        <strong>{a.name}</strong>
-                      </td>
-                      <td>
-                        <span className="tag blue">
-                          {a.role === 'QUAN_LY'
-                            ? 'Quản lý'
-                            : a.role === 'PHUC_VU'
-                              ? 'Phục vụ'
-                              : 'Pha chế'}
-                        </span>
-                      </td>
-                      <td>
-                        <span className={`tag${a.active ? '' : ' red'}`}>
-                          {a.active ? 'Hoạt động' : 'Bị khóa'}
-                        </span>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className={`btn ${a.active ? 'danger' : 'primary'}`}
-                          onClick={() => toggleAccount(idx)}
-                        >
-                          {a.active ? 'Khóa tài khoản' : 'Mở khóa'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        {screen === 'orders' && (
-          <>
-            <div className="admin-header">
-              <h2>Tra cứu đơn hàng</h2>
-            </div>
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Mã đơn</th>
-                    <th>Bàn</th>
-                    <th>Thời điểm tạo</th>
-                    <th>Trạng thái</th>
-                    <th>Tổng đơn</th>
-                    <th>Đã thu</th>
-                    <th>Số hóa đơn</th>
+                ))}
+            </tbody>
+          </table>
+          <p>
+            Để dùng QR trên điện thoại, mở trang quản lý bằng địa chỉ mạng LAN
+            hoặc tên miền mà điện thoại truy cập được trước khi tải QR.
+          </p>
+        </section>
+      )}
+      {tab === 'accounts' && (
+        <section className="panel table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Tài khoản</th>
+                <th>Họ tên</th>
+                <th>Vai trò</th>
+                <th>Trạng thái</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {accounts.data?.items
+                .filter((item) =>
+                  `${item.username} ${item.fullName}`
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+                )
+                .map((item) => (
+                  <tr key={item.id}>
+                    <td>{item.username}</td>
+                    <td>{item.fullName}</td>
+                    <td>{item.role}</td>
+                    <td>{item.isActive ? 'Hoạt động' : 'Đã khóa'}</td>
+                    <td>
+                      <button
+                        disabled={action.busy}
+                        onClick={() => edit('accounts', item)}
+                      >
+                        Sửa / khóa
+                      </button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {INITIAL_ORDERS.map((o) => (
-                    <tr key={o.code}>
-                      <td>
-                        <code>{o.code}</code>
-                      </td>
-                      <td>{o.table}</td>
-                      <td>{o.created}</td>
-                      <td>
-                        <span
-                          className={`tag${o.status === 'DA_THANH_TOAN' ? '' : o.status === 'DANG_MO' ? ' amber' : ' red'}`}
-                        >
-                          {o.status === 'DA_THANH_TOAN'
-                            ? 'Đã thanh toán'
-                            : o.status === 'DANG_MO'
-                              ? 'Đang mở'
-                              : 'Đã hủy'}
-                        </span>
-                      </td>
-                      <td>{fmtVnd(o.total)}</td>
-                      <td>{fmtVnd(o.paid)}</td>
-                      <td>{o.invoices}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        {screen === 'revenue' && (
-          <>
-            <div className="admin-header">
-              <h2>Thống kê doanh thu</h2>
-            </div>
-            <div className="filter-bar">
-              <label>
-                Từ ngày:{' '}
-                <input type="date" value={revFrom} onChange={(e) => setRevFrom(e.target.value)} />
-              </label>
-              <label>
-                Đến ngày:{' '}
-                <input type="date" value={revTo} onChange={(e) => setRevTo(e.target.value)} />
-              </label>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => {
-                  setAppliedFrom(revFrom);
-                  setAppliedTo(revTo);
-                }}
-              >
-                Xem thống kê
-              </button>
-            </div>
-            {invalidRange && (
-              <div className="notice-box error">
-                Khoảng ngày không hợp lệ: Ngày bắt đầu không được lớn hơn ngày kết thúc.
-              </div>
+                ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+      {(tab === 'orders' || tab === 'revenue') && (
+        <>
+          <form
+            className="admin-toolbar"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setQuery(
+                new URLSearchParams({
+                  from,
+                  to,
+                  ...(tab === 'orders' && tableId ? { tableId } : {}),
+                  ...(tab === 'orders' && status ? { status } : {}),
+                }).toString(),
+              );
+            }}
+          >
+            <label>
+              Từ ngày
+              <input
+                type="date"
+                value={from}
+                onChange={(event) => setFrom(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Đến ngày
+              <input
+                type="date"
+                value={to}
+                onChange={(event) => setTo(event.target.value)}
+                min={from}
+                required
+              />
+            </label>
+            {tab === 'orders' && (
+              <>
+                <label>
+                  Bàn
+                  <select
+                    value={tableId}
+                    onChange={(event) => setTableId(event.target.value)}
+                  >
+                    <option value="">Tất cả</option>
+                    {tables.data?.items.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Trạng thái
+                  <select
+                    value={status}
+                    onChange={(event) => setStatus(event.target.value)}
+                  >
+                    <option value="">Tất cả</option>
+                    {['OPEN', 'PAYMENT_PENDING', 'PAID', 'CANCELLED'].map(
+                      (value) => (
+                        <option key={value}>{value}</option>
+                      ),
+                    )}
+                  </select>
+                </label>
+              </>
             )}
-            <div className="kpi-row">
-              <div className="kpi">
-                <div className="label">Tổng doanh thu đã thu</div>
-                <div className="value">{fmtVnd(revTotal)}</div>
-              </div>
-              <div className="kpi">
-                <div className="label">Số đơn hoàn tất</div>
-                <div className="value">{completedCount}</div>
-              </div>
-              <div className="kpi">
-                <div className="label">Số giao dịch thu tiền</div>
-                <div className="value">{txCount}</div>
-              </div>
+            <button className="primary-button">Áp dụng</button>
+          </form>
+          <p>Thời gian thống kê theo giờ Việt Nam (UTC+7).</p>
+        </>
+      )}
+      {tab === 'orders' && (
+        <section className="panel table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Đơn / Bàn</th>
+                <th>Thời gian tạo</th>
+                <th>Trạng thái</th>
+                <th>Tổng</th>
+                <th>Đã thu</th>
+                <th>Chi tiết</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reports.data?.items.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    {item.id}
+                    <p>{item.tableCode}</p>
+                  </td>
+                  <td>
+                    {new Date(item.createdAt).toLocaleString('vi-VN', {
+                      timeZone: 'Asia/Ho_Chi_Minh',
+                    })}
+                  </td>
+                  <td>{item.status}</td>
+                  <td>{money(item.totalVnd)}</td>
+                  <td>{money(item.paidVnd)}</td>
+                  <td>
+                    <button
+                      disabled={action.busy}
+                      onClick={() =>
+                        void action.run(async () => {
+                          const [order, invoices] = await Promise.all([
+                            apiRequest<OrderDto>(`/api/orders/${item.id}`),
+                            apiRequest<OrderInvoicesResponse>(
+                              `/api/orders/${item.id}/invoices`,
+                            ),
+                          ]);
+                          setDetails({ order, invoices });
+                        }, 'Đã tải chi tiết đơn.')
+                      }
+                    >
+                      Xem
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {reports.data?.totalCount === 0 && <p>Không có đơn phù hợp.</p>}
+        </section>
+      )}
+      {tab === 'revenue' && revenue.data && (
+        <>
+          <div className="stats-row">
+            <div className="stat-card">
+              <span>Doanh thu đã thu</span>
+              <b>{money(revenue.data.totalRevenueVnd)}</b>
             </div>
-          </>
-        )}
-
-        {screen === 'login' && (
-          <>
-            <div className="admin-header">
-              <h2>Đăng nhập nội bộ</h2>
+            <div className="stat-card">
+              <span>Giao dịch thu tiền</span>
+              <b>{revenue.data.paymentCount}</b>
             </div>
-            <div className="proto-card login-card">
-              <h3>G18 Coffee</h3>
-              <label className="form-field">
-                Tên đăng nhập
-                <input defaultValue="admin.duong" />
-              </label>
-              <label className="form-field">
-                Mật khẩu
-                <input type="password" defaultValue="••••••••" />
-              </label>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => {
-                  setError('');
-                  setNotice('Đăng nhập thành công.');
-                  setScreen('menu');
-                }}
-              >
-                Đăng nhập
-              </button>
+            <div className="stat-card">
+              <span>Đơn hoàn tất</span>
+              <b>{revenue.data.completedOrderCount}</b>
             </div>
-          </>
-        )}
-      </div>
+          </div>
+          <section className="panel table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ngày</th>
+                  <th>Doanh thu</th>
+                  <th>Giao dịch</th>
+                  <th>Đơn hoàn tất</th>
+                </tr>
+              </thead>
+              <tbody>
+                {revenue.data.daily.map((day) => (
+                  <tr key={day.date}>
+                    <td>{day.date}</td>
+                    <td>{money(day.revenueVnd)}</td>
+                    <td>{day.paymentCount}</td>
+                    <td>{day.completedOrderCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      )}
+      {editor && (
+        <div className="modal-backdrop">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="editor-title"
+            className="panel editor-dialog"
+          >
+            <h2 id="editor-title">{editor.id ? 'Chỉnh sửa' : 'Thêm mới'}</h2>
+            <form onSubmit={save}>
+              {Object.entries(editor.values).map(([field, value], index) => (
+                <label key={field}>
+                  {labels[field]}
+                  {options[field] ? (
+                    <select
+                      value={value}
+                      required
+                      onChange={(event) =>
+                        setEditor({
+                          ...editor,
+                          values: {
+                            ...editor.values,
+                            [field]: event.target.value,
+                          },
+                        })
+                      }
+                    >
+                      {options[field].map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      autoFocus={index === 0}
+                      type={
+                        field === 'password'
+                          ? 'password'
+                          : field === 'priceVnd'
+                            ? 'number'
+                            : 'text'
+                      }
+                      min={field === 'priceVnd' ? 0 : undefined}
+                      step={field === 'priceVnd' ? 1 : undefined}
+                      minLength={field === 'password' ? 8 : undefined}
+                      maxLength={field === 'description' ? 2000 : 200}
+                      autoComplete={
+                        field === 'password' ? 'new-password' : 'off'
+                      }
+                      required={
+                        field !== 'description' &&
+                        (field !== 'password' || !editor.id)
+                      }
+                      value={value}
+                      onChange={(event) =>
+                        setEditor({
+                          ...editor,
+                          values: {
+                            ...editor.values,
+                            [field]: event.target.value,
+                          },
+                        })
+                      }
+                    />
+                  )}
+                </label>
+              ))}
+              {action.error && (
+                <p role="alert" className="notice error">
+                  {action.error}
+                </p>
+              )}
+              <div className="inline-actions">
+                <button className="primary-button" disabled={action.busy}>
+                  Lưu
+                </button>
+                <button
+                  type="button"
+                  disabled={action.busy}
+                  onClick={() => setEditor(null)}
+                >
+                  Hủy
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+      {details && (
+        <div className="modal-backdrop">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="detail-title"
+            className="panel editor-dialog"
+          >
+            <h2 id="detail-title">
+              {details.order.tableCode} · {details.order.id}
+            </h2>
+            {details.order.items.map((item) => (
+              <p key={item.id}>
+                {item.name} × {item.quantity} · {item.status} ·{' '}
+                {money(item.unitPriceVnd)}
+              </p>
+            ))}
+            <h3>Hóa đơn</h3>
+            {details.invoices.invoices.map((invoice) => (
+              <div key={invoice.id}>
+                <p>
+                  {invoice.id} · {invoice.paymentMethod} ·{' '}
+                  {money(invoice.totalVnd)}
+                </p>
+                {invoice.allocations.map((line) => (
+                  <small key={line.id}>
+                    {line.itemName} × {line.quantity} ·{' '}
+                  </small>
+                ))}
+              </div>
+            ))}
+            <button onClick={() => setDetails(null)}>Đóng</button>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

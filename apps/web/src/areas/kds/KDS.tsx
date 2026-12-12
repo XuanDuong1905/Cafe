@@ -1,16 +1,137 @@
 import { useState } from 'react';
-import { apiRequest, timeAgo, updateOrders, useLiveUpdates, useOrders } from '../../lib/demo';
+import type { KdsQueueResponse } from '@cafe/contracts';
+import { apiRequest, timeAgo } from '../../lib/api';
+import { useAction, useResource } from '../../lib/hooks';
+import { useRealtime } from '../../lib/socket';
 export function KDS() {
-  useLiveUpdates(); const orders = useOrders(); const [reasonFor, setReasonFor] = useState<string | null>(null); const [reason, setReason] = useState(''); const [notice, setNotice] = useState('');
-  const tickets = orders.flatMap(order => order.lines.filter(line => ['CONFIRMED','PREPARING'].includes(line.status)).map(line => ({ ...line, order })));
-  const ready = orders.flatMap(order => order.lines.filter(line => line.status === 'READY').map(line => ({ ...line, order })));
-  const setStatus = (id: string, status: 'PREPARING'|'READY') => { void apiRequest(`/api/order-items/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }).catch(() => undefined); updateOrders(all => all.map(o => ({ ...o, lines: o.lines.map(l => l.id === id ? { ...l, status } : l) }))); setNotice(status === 'PREPARING' ? 'Đã bắt đầu pha chế.' : 'Đã chuyển món sang trạng thái đã pha xong.'); };
-  const unavailable = () => { if (!reason.trim() || !reasonFor) return; void apiRequest(`/api/order-items/${reasonFor}/unavailable`, { method: 'POST', body: JSON.stringify({ reason }) }).catch(() => undefined); updateOrders(all => all.map(o => ({ ...o, lines: o.lines.map(l => l.id === reasonFor ? { ...l, status: 'UNAVAILABLE', reason } : l) }))); setReasonFor(null); setReason(''); setNotice('Đã báo món không thể phục vụ và lưu lý do trong demo. Khách cần xác nhận hủy hoặc đặt món thay thế.'); };
-  return <div className="staff-layout kds-layout"><header className="staff-heading"><div><span className="eyebrow">KITCHEN DISPLAY SYSTEM</span><h1>Quầy pha chế</h1><p>Hàng đợi món theo thứ tự tiếp nhận · Cập nhật tiến độ theo từng dòng món.</p></div><span className="staff-status"><i/> Màn hình bếp · Demo</span></header>
-    {notice && <div className="notice"><span>{notice}</span><button onClick={() => setNotice('')}>×</button></div>}
-    <div className="stats-row"><div className="stat-card"><span>Chờ pha chế</span><b>{tickets.filter(t => t.status === 'CONFIRMED').length}</b><small>Đã được duyệt</small></div><div className="stat-card"><span>Đang pha chế</span><b>{tickets.filter(t => t.status === 'PREPARING').length}</b><small>Đang thực hiện</small></div><div className="stat-card"><span>Chờ phục vụ</span><b>{ready.length}</b><small>Đã hoàn thành</small></div></div>
-    <div className="kds-board"><section><div className="kds-section-title"><h2>Hàng đợi cần pha</h2><span>{tickets.length} món</span></div><div className="ticket-grid">{tickets.map((ticket, index) => <article className="ticket" key={ticket.id}><div className="ticket-head"><span className="ticket-number">#{String(index + 1).padStart(2,'0')}</span><span className={`status-tag ${ticket.status.toLowerCase()}`}>{ticket.status === 'CONFIRMED' ? 'Chờ pha chế' : 'Đang pha chế'}</span></div><div className="ticket-table">{ticket.order.table}<small>{ticket.order.id}</small></div><h3>{ticket.name}</h3><div className="ticket-qty">× {ticket.qty} phần</div>{ticket.note && <div className="ticket-note">Ghi chú: {ticket.note}</div>}<div className="ticket-foot"><span>{timeAgo(ticket.order.createdAt)}</span><div>{ticket.status === 'CONFIRMED' ? <button className="primary-button" onClick={() => setStatus(ticket.id,'PREPARING')}>Bắt đầu pha</button> : <button className="primary-button" onClick={() => setStatus(ticket.id,'READY')}>Hoàn thành</button>}<button className="text-button" onClick={() => setReasonFor(ticket.id)}>Không thể phục vụ</button></div></div></article>)}</div>{!tickets.length && <div className="empty-state">Tất cả món đã được xử lý. Chờ yêu cầu mới từ POS.</div>}</section>
-      <section className="ready-column"><div className="kds-section-title"><h2>Đã pha xong</h2><span>{ready.length}</span></div>{ready.map(t => <div className="ready-ticket" key={t.id}><div><b>{t.order.table} · {t.name}</b><small>× {t.qty} phần · Chờ phục vụ đến nhận</small></div><span className="status-tag ready">READY</span></div>)}{!ready.length && <div className="empty-state compact">Chưa có món hoàn thành.</div>}</section></div>
-    {reasonFor && <div className="modal-backdrop" role="presentation"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="reason-title"><button className="modal-close" onClick={() => setReasonFor(null)}>×</button><span className="eyebrow">CẬP NHẬT MÓN</span><h2 id="reason-title">Không thể phục vụ món này?</h2><p>Nhập lý do để khách biết và lựa chọn hủy hoặc đặt món khác.</p><textarea value={reason} onChange={e => setReason(e.target.value)} placeholder="Ví dụ: Nguyên liệu tạm hết…" rows={4}/><div className="modal-actions"><button className="outline-button" onClick={() => setReasonFor(null)}>Quay lại</button><button className="primary-button" disabled={!reason.trim()} onClick={unavailable}>Gửi thông báo</button></div></div></div>}
-  </div>;
+  const resource = useResource<KdsQueueResponse>('/api/service/kds/queue');
+  const action = useAction(resource.reload);
+  const live = useRealtime({ room: 'kds' }, () => {
+    void resource.reload();
+  });
+  const [reasonFor, setReasonFor] = useState('');
+  const [reason, setReason] = useState('');
+  const queue = resource.data?.queue || [];
+  return (
+    <div>
+      <div className="page-heading">
+        <h1>Pha chế · KDS</h1>
+        <span role="status">{live}</span>
+      </div>
+      {(resource.error || action.error) && (
+        <p role="alert" className="notice error">
+          {resource.error || action.error}
+        </p>
+      )}
+      {action.message && (
+        <p role="status" className="notice success">
+          {action.message}
+        </p>
+      )}
+      <div className="stats-row">
+        <div className="stat-card">
+          <span>Chờ pha</span>
+          <b>
+            {queue.filter((entry) => entry.item.status === 'CONFIRMED').length}
+          </b>
+        </div>
+        <div className="stat-card">
+          <span>Đang pha</span>
+          <b>
+            {queue.filter((entry) => entry.item.status === 'PREPARING').length}
+          </b>
+        </div>
+        <div className="stat-card">
+          <span>Chờ giao</span>
+          <b>{resource.data?.ready.length || 0}</b>
+        </div>
+      </div>
+      <div className="kds-grid">
+        {queue.map(({ item, tableCode, orderCreatedAt }) => (
+          <article className="panel" key={item.id}>
+            <span className="eyebrow">
+              {tableCode} · {timeAgo(orderCreatedAt)}
+            </span>
+            <h2>
+              {item.name} × {item.quantity}
+            </h2>
+            <p>{item.note || 'Không ghi chú'}</p>
+            <p>
+              {item.status === 'CONFIRMED' ? 'Chờ pha chế' : 'Đang pha chế'}
+            </p>
+            <div className="inline-actions">
+              <button
+                className="primary-button"
+                disabled={action.busy}
+                onClick={() =>
+                  void action.run(() =>
+                    apiRequest(`/api/order-items/${item.id}/status`, {
+                      method: 'PATCH',
+                      body: JSON.stringify({
+                        status:
+                          item.status === 'CONFIRMED' ? 'PREPARING' : 'READY',
+                      }),
+                    }),
+                  )
+                }
+              >
+                {item.status === 'CONFIRMED' ? 'Bắt đầu pha' : 'Pha xong'}
+              </button>
+              <button
+                disabled={action.busy}
+                onClick={() => {
+                  setReasonFor(item.id);
+                  setReason('');
+                }}
+              >
+                Không thể phục vụ
+              </button>
+            </div>
+            {reasonFor === item.id && (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void action.run(async () => {
+                    await apiRequest(
+                      `/api/order-items/${item.id}/unavailable`,
+                      { method: 'POST', body: JSON.stringify({ reason }) },
+                    );
+                    setReasonFor('');
+                  });
+                }}
+              >
+                <label>
+                  Lý do
+                  <input
+                    autoFocus
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    required
+                    maxLength={1000}
+                  />
+                </label>
+                <button disabled={action.busy || !reason.trim()}>
+                  Gửi lý do
+                </button>
+                <button type="button" onClick={() => setReasonFor('')}>
+                  Hủy
+                </button>
+              </form>
+            )}
+          </article>
+        ))}
+      </div>
+      {!queue.length && (
+        <section className="panel">Chưa có món cần pha.</section>
+      )}
+      <section className="panel">
+        <h2>Đã pha xong, chờ phục vụ giao</h2>
+        {resource.data?.ready.map(({ item, tableCode }) => (
+          <p key={item.id}>
+            {tableCode} · {item.name} × {item.quantity}
+          </p>
+        ))}
+      </section>
+    </div>
+  );
 }

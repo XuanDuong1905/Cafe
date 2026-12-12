@@ -11,7 +11,9 @@ import type {
 export class PrismaReportsRepository implements ReportsRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
-  public async listOrders(filter: OrdersReportFilter): Promise<OrderReportRowDto[]> {
+  public async listOrders(
+    filter: OrdersReportFilter,
+  ): Promise<OrderReportRowDto[]> {
     const rows = await this.prisma.order.findMany({
       where: {
         ...(filter.tableId ? { tableId: filter.tableId } : {}),
