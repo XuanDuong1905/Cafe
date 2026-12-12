@@ -1,5 +1,19 @@
 # Kiểm tra hoàn thiện ứng dụng — 12/12/2026
 
+## Bổ sung tích hợp giao diện G18
+
+Merge cập nhật `4e80da2` từ `origin/feat/tv2-db-billing-reports` vào `feat/complete-app-integration`. Ghép logo, bảng màu, biểu tượng, bố cục thực đơn/giỏ hàng, đăng nhập, POS, KDS và thanh điều hướng Admin với API, PostgreSQL và Socket.IO hiện có.
+
+- `/menu` xem và tìm món thật; đặt món theo QR bàn. Tách ly giữ ghi chú riêng khi gửi API và khi tải lại yêu cầu chờ duyệt. Gửi thất bại giữ giỏ và key chống gửi trùng để thử lại.
+- `/login` xác thực username/password qua API, chuyển trang theo vai trò; giữ cơ chế thu hồi phiên, xử lý 401 và quyền truy cập hiện có.
+- POS lọc yêu cầu chờ duyệt/món chờ giao, thu theo số lượng, giữ hóa đơn thật sau khi đóng lượt và hỗ trợ in. KDS lọc chờ pha/đang pha, cập nhật tiến độ và lý do không phục vụ qua API/realtime.
+- Admin giữ CRUD món, bàn/QR, tài khoản và báo cáo thật trong bố cục mới. Hộp thoại dùng dialog của trình duyệt để giới hạn focus, hỗ trợ Escape và trả focus về nút mở.
+- Đã sửa dịch chuyển nút thêm món khi giỏ xuất hiện: bấm nhanh hai lần tạo đúng hai ly.
+
+Kiểm tra sau tích hợp: TypeScript và production build qua; 36/36 unit/router/API-client test, 5/5 API/Socket.IO integration test với PostgreSQL 16 + Redis thật, 8/8 Chromium test. Kiểm tra 320/768/1024/1440px cho thực đơn, giỏ, đăng nhập, POS, KDS và Admin; ảnh trong `test-results/integrated-*.png`. Kiểm thử trình duyệt gồm tải lại đơn, mất mạng/thử lại, ghi chú riêng, phân quyền, bàn phím trong dialog, thu từng phần và tải QR.
+
+## Kết quả trước cập nhật giao diện
+
 Phạm vi: ghép `feat/tv2-db-billing-reports`, bổ sung xác thực, quản trị, PostgreSQL cho service, nối frontend và realtime, hoàn thiện tích hợp.
 
 | Kiểm tra | Kết quả |

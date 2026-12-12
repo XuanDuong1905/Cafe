@@ -52,6 +52,8 @@ Hóa đơn mới lưu dấu nội dung yêu cầu trong cùng transaction bằng
 
 ## Quản trị và QR
 
+Giao diện G18 dùng nhận diện xanh cobalt và kem cho thực đơn, đăng nhập, POS, KDS và Admin. Khách có thể xem/tìm món tại `/menu`; đặt món cần quét QR của bàn. Giỏ hàng hỗ trợ tách ly và ghi chú riêng từng ly. Nhân viên đăng nhập tại `/login` được đưa đến khu vực tương ứng với vai trò do API trả về. POS lưu biên nhận thanh toán để xem/in cả sau khi lượt đã đóng.
+
 Admin hỗ trợ thêm/sửa món, trạng thái bán, giá; cấu hình bàn/QR; cấp tài khoản, đổi vai trò và khóa/mở khóa; lọc đơn theo ngày/bàn/trạng thái; xem hóa đơn và doanh thu. Không xóa món đã có giao dịch, không ngừng dùng bàn đang có lượt mở và không tự khóa/hạ quyền tài khoản quản lý đang dùng.
 
 QR tải xuống trỏ đến origin đang mở Admin. Khi demo bằng điện thoại, chạy Vite với `npm run dev -w @cafe/web -- --host 0.0.0.0`, mở Admin bằng địa chỉ LAN mà điện thoại truy cập được rồi tải QR. API vẫn có thể chỉ lắng nghe loopback vì Vite proxy chuyển tiếp REST/Socket.IO.
@@ -79,7 +81,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`test:e2e` dựng database riêng, chạy bộ integration rồi mở Chromium headless để kiểm tra khách/POS/KDS/Admin, mất kết nối, chia hóa đơn, QR, phân quyền, biểu mẫu và báo món không phục vụ được. Screenshot và trace khi lỗi nằm trong `test-results/`. Trên Linux, chạy embedded PostgreSQL bằng tài khoản thường.
+`test:e2e` dựng database riêng, chạy bộ integration rồi mở Chromium headless để kiểm tra khách/POS/KDS/Admin, mất kết nối, chia hóa đơn, QR, phân quyền, biểu mẫu và báo món không phục vụ được. Bộ frontend integration kiểm tra thêm tìm món, tách ly/ghi chú, gửi lại sau lỗi mạng, đăng nhập theo vai trò, bàn phím trong hộp thoại và chiều rộng 320/768/1024/1440px. Screenshot và trace khi lỗi nằm trong `test-results/`; ảnh giao diện tích hợp có tiền tố `integrated-`. Trên Linux, chạy embedded PostgreSQL bằng tài khoản thường.
 
 ## Chạy bản build
 
@@ -89,7 +91,7 @@ $env:NODE_ENV = 'production'
 npm start
 ```
 
-Production yêu cầu `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` ít nhất 32 ký tự và `WEB_ORIGIN` đúng origin công khai. API phục vụ cả frontend trong `apps/web/dist`, hỗ trợ các đường dẫn `/menu`, `/pos`, `/kds`, `/admin`. `API_HOST` mặc định `127.0.0.1`; đặt phù hợp nếu chạy trong container hoặc qua reverse proxy. Dùng HTTPS khi triển khai trên Internet và thay mật khẩu tài khoản mẫu. Không bật header nhân viên development trên môi trường vận hành: production luôn bỏ qua `x-staff-role`.
+Production yêu cầu `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` ít nhất 32 ký tự và `WEB_ORIGIN` đúng origin công khai. API phục vụ cả frontend trong `apps/web/dist`, hỗ trợ các đường dẫn `/menu`, `/login`, `/pos`, `/kds`, `/admin`. `API_HOST` mặc định `127.0.0.1`; đặt phù hợp nếu chạy trong container hoặc qua reverse proxy. Dùng HTTPS khi triển khai trên Internet và thay mật khẩu tài khoản mẫu. Không bật header nhân viên development trên môi trường vận hành: production luôn bỏ qua `x-staff-role`.
 
 ## Tài liệu
 

@@ -4,11 +4,12 @@ import { Admin } from './areas/admin/Admin';
 import { Menu } from './areas/customer/Menu';
 import { KDS } from './areas/kds/KDS';
 import { POS } from './areas/pos/POS';
-import { Login } from './areas/Login';
+import { Login } from './areas/auth/Login';
+import { IconLogin } from './components/Icons';
 import { apiRequest, clearLogin, getStaff, getToken } from './lib/api';
 
 const areas = [
-  { path: '/menu', label: 'Khách hàng' },
+  { path: '/menu', label: 'Thực đơn' },
   { path: '/pos', label: 'Phục vụ POS' },
   { path: '/kds', label: 'Pha chế KDS' },
   { path: '/admin', label: 'Quản lý' },
@@ -20,13 +21,14 @@ const roles: Record<string, StaffRole> = {
 };
 export function App() {
   const [path, setPath] = useState(
-    window.location.pathname === '/' ? '/menu' : window.location.pathname,
+    window.location.pathname.replace(/\/$/, '') || '/menu',
   );
   const [staff, setStaff] = useState(getStaff);
   const [checking, setChecking] = useState(Boolean(getToken()));
   useEffect(() => {
     const onAuth = () => setStaff(getStaff());
-    const onPop = () => setPath(window.location.pathname);
+    const onPop = () =>
+      setPath(window.location.pathname.replace(/\/$/, '') || '/menu');
     window.addEventListener('cafe:auth', onAuth);
     window.addEventListener('popstate', onPop);
     if (getToken())
@@ -44,6 +46,7 @@ export function App() {
     };
   }, []);
   const navigate = (next: string) => {
+    if (next === path) return;
     window.history.pushState({}, '', next);
     setPath(next);
   };
@@ -59,6 +62,15 @@ export function App() {
   };
   let content;
   if (path === '/menu') content = <Menu />;
+  else if (path === '/login')
+    content = (
+      <Login
+        onSuccess={(role) =>
+          navigate(Object.keys(roles).find((key) => roles[key] === role)!)
+        }
+        onGoHome={() => navigate('/menu')}
+      />
+    );
   else if (!roles[path])
     content = (
       <section className="panel">
@@ -89,37 +101,72 @@ export function App() {
   return (
     <div className="app-root">
       <header className="topbar">
-        <a
-          className="brand"
-          href="/menu"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/menu');
-          }}
-        >
-          <span>G18 COFFEE</span>
-        </a>
-        <nav className="nav-tabs" aria-label="Khu vực làm việc">
-          {areas.map((area) => (
-            <button
-              type="button"
-              key={area.path}
-              className={`nav-tab${path === area.path ? ' active' : ''}`}
-              onClick={() => navigate(area.path)}
+        <div className="topbar-inner">
+          <div className="topbar-left">
+            <a
+              className="brand"
+              href="/menu"
+              onClick={(event) => {
+                event.preventDefault();
+                navigate('/menu');
+              }}
             >
-              {area.label}
-            </button>
-          ))}
-        </nav>
-        {staff && (
-          <div className="staff-info">
-            <span>{staff.fullName}</span>
-            <button onClick={() => void logout()}>Đăng xuất</button>
+              <img
+                src="/logos/logo_2.jpg"
+                alt=""
+                className="brand-logo-circle"
+              />
+              <span className="brand-title">G18. CAFÉ</span>
+            </a>
+            <nav className="nav-tabs" aria-label="Khu vực làm việc">
+              {areas.map((area) => (
+                <button
+                  type="button"
+                  key={area.path}
+                  className={`nav-tab${path === area.path ? ' active' : ''}`}
+                  aria-current={path === area.path ? 'page' : undefined}
+                  onClick={() => navigate(area.path)}
+                >
+                  {area.label}
+                </button>
+              ))}
+            </nav>
           </div>
-        )}
+          <div className="topbar-right">
+            {staff ? (
+              <div className="staff-info">
+                <span>{staff.fullName}</span>
+                <button
+                  className="topbar-login-btn"
+                  onClick={() => void logout()}
+                >
+                  Đăng xuất
+                </button>
+              </div>
+            ) : (
+              <button
+                className="topbar-login-btn"
+                onClick={() => navigate('/login')}
+              >
+                <IconLogin size={15} /> Đăng nhập nhân viên
+              </button>
+            )}
+          </div>
+        </div>
       </header>
       <main className="workspace">
-        <div className="page-wrap">{content}</div>
+        <div
+          className={
+            path === '/menu' ||
+            path === '/admin' ||
+            path === '/login' ||
+            (!staff && Boolean(roles[path]))
+              ? 'full-workspace'
+              : 'page-wrap'
+          }
+        >
+          {content}
+        </div>
       </main>
     </div>
   );

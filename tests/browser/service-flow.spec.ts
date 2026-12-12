@@ -68,6 +68,18 @@ test('real UI: customer request, approval, KDS, split invoices, manager report a
     await quantity.fill('1');
     await pos.getByRole('button', { name: 'Thu phần đã chọn' }).click();
     await expect(pos.getByText('Chưa có đơn đang phục vụ.')).toBeVisible();
+    const receipt = pos.getByRole('region', { name: 'Hóa đơn đã thu' });
+    await expect(receipt).toBeVisible();
+    await expect(
+      receipt
+        .getByRole('row')
+        .filter({ hasText: 'Bạc xỉu' })
+        .getByRole('cell')
+        .nth(1),
+    ).toHaveText('1');
+    await expect(
+      receipt.getByRole('button', { name: 'In hóa đơn', exact: true }),
+    ).toBeEnabled();
     await expect(
       customer.getByText('Lượt phục vụ đã kết thúc.', { exact: false }),
     ).toBeVisible();

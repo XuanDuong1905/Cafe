@@ -9,6 +9,13 @@ import type {
 } from '@cafe/contracts';
 import { ApiFailure, apiRequest, errorMessage, money } from '../../lib/api';
 import { useRealtime } from '../../lib/socket';
+import {
+  IconSearch,
+  IconPlus,
+  IconMinus,
+  IconArrowRight,
+  IconBag,
+} from '../../components/Icons';
 import { useAction } from '../../lib/hooks';
 
 interface Credentials {
@@ -16,6 +23,12 @@ interface Credentials {
   sessionId?: string;
   pendingToken?: string;
   pendingRequestId?: string;
+}
+interface CartEntry {
+  id: number;
+  itemId: string;
+  quantity: number;
+  note: string;
 }
 function readCredentials(qr: string): Credentials {
   try {
@@ -44,8 +57,11 @@ export function Menu() {
   const [pending, setPending] = useState<PendingOrderRequestDto | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(true);
   const [category, setCategory] = useState('Tất cả');
-  const [cart, setCart] = useState<Record<string, number>>({});
+  const [search, setSearch] = useState('');
+  const [entries, setEntries] = useState<CartEntry[]>([]);
+  const nextEntryId = useRef(0);
   const [note, setNote] = useState('');
   const generation = useRef(0);
   const save = useCallback(
@@ -58,7 +74,17 @@ export function Menu() {
   const reload = useCallback(async () => {
     const currentGeneration = ++generation.current;
     if (!qr) {
-      setError('Vui lòng quét mã QR tại bàn để xem thực đơn và đặt món.');
+      try {
+        const menu = await apiRequest<MenuResponse>('/api/menu', {
+          customer: true,
+        });
+        if (currentGeneration !== generation.current) return;
+        setItems(menu.items);
+        setError('');
+      } catch (error) {
+        if (currentGeneration === generation.current)
+          setError(errorMessage(error));
+      }
       return;
     }
     try {
@@ -115,7 +141,7 @@ export function Menu() {
     }
   }, [qr, save]);
   useEffect(() => {
-    void reload();
+    void reload().finally(() => setLoading(false));
   }, [reload]);
   const live = useRealtime(
     credentials.pendingRequestId
@@ -140,31 +166,99 @@ export function Menu() {
     'Tất cả',
     ...new Set(items.map((item) => item.category?.name || 'Khác')),
   ];
-  const count = Object.values(cart).reduce(
-    (sum, quantity) => sum + quantity,
+  const cart = entries.reduce<Record<string, number>>((result, entry) => {
+    result[entry.itemId] = (result[entry.itemId] || 0) + entry.quantity;
+    return result;
+  }, {});
+  const count = entries.reduce((sum, entry) => sum + entry.quantity, 0);
+  const total = items.reduce(
+    (sum, item) => sum + item.priceVnd * (cart[item.id] || 0),
     0,
   );
-  const add = (id: string, delta: number) =>
-    setCart((old) => ({
-      ...old,
-      [id]: Math.min(100, Math.max(0, (old[id] || 0) + delta)),
-    }));
+  const cartLocked = action.busy || pending !== null;
+  const add = (id: string, delta: number) => {
+    if (cartLocked) return;
+    const newId = ++nextEntryId.current;
+    setEntries((old) => {
+      const candidates = old.filter((entry) => entry.itemId === id);
+      const target = candidates[candidates.length - 1];
+      const quantity = old
+        .filter((entry) => entry.itemId === id)
+        .reduce((sum, entry) => sum + entry.quantity, 0);
+      if (delta > 0 && quantity >= 100) return old;
+      if (!target)
+        return delta > 0
+          ? [...old, { id: newId, itemId: id, quantity: 1, note: '' }]
+          : old;
+      return old
+        .map((entry) =>
+          entry.id === target.id
+            ? { ...entry, quantity: entry.quantity + delta }
+            : entry,
+        )
+        .filter((entry) => entry.quantity > 0);
+    });
+  };
+  const updateEntry = (id: number, delta: number) => {
+    if (cartLocked) return;
+    setEntries((old) =>
+      old
+        .map((entry) => {
+          if (entry.id !== id) return entry;
+          const quantity = old
+            .filter((other) => other.itemId === entry.itemId)
+            .reduce((sum, other) => sum + other.quantity, 0);
+          return delta > 0 && quantity >= 100
+            ? entry
+            : { ...entry, quantity: entry.quantity + delta };
+        })
+        .filter((entry) => entry.quantity > 0),
+    );
+  };
+  const splitEntry = (id: number) => {
+    if (cartLocked) return;
+    const newId = ++nextEntryId.current;
+    setEntries((old) => {
+      const entry = old.find((entry) => entry.id === id);
+      if (!entry || entry.quantity < 2) return old;
+      return [
+        ...old.map((other) =>
+          other.id === id ? { ...other, quantity: other.quantity - 1 } : other,
+        ),
+        { ...entry, id: newId, quantity: 1 },
+      ];
+    });
+  };
   const submit = () =>
     action.run(async () => {
+      if (
+        entries.some(
+          (entry) =>
+            !items.some(
+              (item) =>
+                item.id === entry.itemId &&
+                item.available !== false &&
+                item.status !== 'TAM_HET',
+            ),
+        )
+      ) {
+        throw new Error(
+          'Một món trong giỏ không còn bán. Vui lòng bỏ món đó và chọn món khác.',
+        );
+      }
       const result = await apiRequest<CreateOrderResponse>('/api/orders', {
         customer: true,
         sessionToken: credentials.sessionToken,
         method: 'POST',
         body: JSON.stringify({
           qrCode: qr,
-          items: Object.entries(cart)
-            .filter(([, quantity]) => quantity > 0)
-            .map(([id, quantity]) => ({
-              menuItemId: id,
-              quantity,
-              expectedPriceVnd: items.find((item) => item.id === id)!.priceVnd,
-              note,
-            })),
+          items: entries.map((entry) => ({
+            menuItemId: entry.itemId,
+            quantity: entry.quantity,
+            expectedPriceVnd: items.find((item) => item.id === entry.itemId)!
+              .priceVnd,
+            note: [entry.note.trim(), note.trim()].filter(Boolean).join(' · '),
+          })),
         }),
       });
       if (result.mode === 'PENDING') {
@@ -174,7 +268,7 @@ export function Menu() {
         });
         setPending(result.request);
       }
-      setCart({});
+      setEntries([]);
       setNote('');
     }, 'Yêu cầu đã được máy chủ ghi nhận.');
   const order = access?.order;
@@ -188,8 +282,8 @@ export function Menu() {
       }),
     );
   return (
-    <div className="customer-shell">
-      <div className="customer-top">
+    <div className="customer-shell sb-page live-customer">
+      <div className="customer-top live-customer-top">
         <div>
           <span className="eyebrow">G18 COFFEE</span>
           <h1>Hôm nay bạn uống gì?</h1>
@@ -197,6 +291,20 @@ export function Menu() {
         </div>
         {access && <div className="table-chip">{access.table.name}</div>}
       </div>
+      {!qr && (
+        <p className="notice">
+          Quét mã QR tại bàn để gửi yêu cầu đặt món. Bạn có thể xem thực đơn
+          trước.
+        </p>
+      )}
+      {loading && (
+        <p className="notice" role="status">
+          Đang tải thực đơn…
+        </p>
+      )}
+      {!loading && !error && !items.length && (
+        <p className="notice">Thực đơn chưa có món đang bán.</p>
+      )}
       {(error || action.error) && (
         <div role="alert" className="notice error">
           {error || action.error}
@@ -230,6 +338,9 @@ export function Menu() {
             <p key={item.id}>
               {item.name} × {item.quantity} —{' '}
               {money(item.unitPriceVnd * item.quantity)}
+              {item.note && (
+                <small className="pending-item-note">{item.note}</small>
+              )}
             </p>
           ))}
           <button
@@ -331,89 +442,238 @@ export function Menu() {
         </section>
       )}
       {items.length > 0 && (
-        <>
-          <div className="category-tabs">
-            {categories.map((name) => (
-              <button
-                className={category === name ? 'active' : ''}
-                key={name}
-                onClick={() => setCategory(name)}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-          <div className="menu-grid">
-            {items
-              .filter(
-                (item) =>
-                  category === 'Tất cả' ||
-                  (item.category?.name || 'Khác') === category,
-              )
-              .map((item, index) => (
-                <article className="menu-card" key={item.id}>
-                  <div className={`drink-art art-${index % 6}`}>
-                    <span>{item.name.slice(0, 2)}</span>
-                  </div>
-                  <div className="menu-card-info">
-                    <div>
-                      <h3>{item.name}</h3>
-                      <p>{item.description}</p>
+        <div className="sb-layout live-menu-layout with-cart">
+          <aside className="sb-sidebar" aria-label="Danh mục đồ uống">
+            <div className="sb-sidebar-group">
+              <h3>Đồ uống</h3>
+              <ul className="sb-sidebar-list">
+                {categories.map((name) => (
+                  <li key={name}>
+                    <button
+                      type="button"
+                      className={`sb-sidebar-btn${category === name ? ' active' : ''}`}
+                      aria-pressed={category === name}
+                      onClick={() => setCategory(name)}
+                    >
+                      {name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </aside>
+          <div className="sb-main">
+            <div className="sb-section-head">
+              <h2>{category === 'Tất cả' ? 'Thực đơn đồ uống' : category}</h2>
+              <label className="search-box">
+                <IconSearch size={15} />
+                <input
+                  type="search"
+                  aria-label="Tìm món uống"
+                  placeholder="Tìm món uống…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </label>
+            </div>
+            <div className="sb-menu-grid">
+              {items
+                .filter(
+                  (item) =>
+                    (category === 'Tất cả' ||
+                      (item.category?.name || 'Khác') === category) &&
+                    item.name
+                      .toLocaleLowerCase('vi')
+                      .includes(search.toLocaleLowerCase('vi')),
+                )
+                .map((item, index) => (
+                  <article className="menu-card sb-drink-row" key={item.id}>
+                    <div
+                      className={`sb-drink-circle art-${index % 6}${cart[item.id] ? ' in-cart' : ''}`}
+                      aria-hidden="true"
+                    >
+                      <span className="sb-drink-code">
+                        {item.name
+                          .split(' ')
+                          .map((word) => word[0])
+                          .slice(0, 2)
+                          .join('')
+                          .toUpperCase()}
+                      </span>
                     </div>
-                    <strong>{money(item.priceVnd)}</strong>
-                  </div>
-                  <div className="menu-card-actions">
-                    {item.status === 'TAM_HET' || item.available === false ? (
-                      <span>Tạm hết</span>
-                    ) : (
-                      <div className="quantity">
-                        <button
-                          disabled={action.busy || pending !== null}
-                          onClick={() => add(item.id, -1)}
-                          aria-label={`Giảm ${item.name}`}
-                        >
-                          −
-                        </button>
-                        <b>{cart[item.id] || 0}</b>
-                        <button
-                          disabled={action.busy || pending !== null}
-                          onClick={() => add(item.id, 1)}
-                          aria-label={`Thêm ${item.name}`}
-                        >
-                          +
-                        </button>
+                    <div className="sb-drink-info">
+                      <h3>{item.name}</h3>
+                      <p>{item.description || item.category?.name}</p>
+                      <div className="sb-drink-bottom">
+                        <strong className="sb-drink-price">
+                          {money(item.priceVnd)}
+                        </strong>
+                        {item.status === 'TAM_HET' ||
+                        item.available === false ? (
+                          <span>Tạm hết</span>
+                        ) : (
+                          <div className="quantity">
+                            <button
+                              disabled={
+                                action.busy ||
+                                pending !== null ||
+                                !cart[item.id]
+                              }
+                              onClick={() => add(item.id, -1)}
+                              aria-label={`Giảm ${item.name}`}
+                            >
+                              <IconMinus size={14} />
+                            </button>
+                            <b>{cart[item.id] || 0}</b>
+                            <button
+                              disabled={action.busy || pending !== null}
+                              onClick={() => add(item.id, 1)}
+                              aria-label={`Thêm ${item.name}`}
+                            >
+                              <IconPlus size={14} />
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                </article>
-              ))}
+                    </div>
+                  </article>
+                ))}
+            </div>
+            {!items.some(
+              (item) =>
+                (category === 'Tất cả' ||
+                  (item.category?.name || 'Khác') === category) &&
+                item.name
+                  .toLocaleLowerCase('vi')
+                  .includes(search.toLocaleLowerCase('vi')),
+            ) && <p className="empty-state">Không tìm thấy món phù hợp.</p>}
           </div>
-        </>
+          <aside className="sb-cart-panel" aria-label="Giỏ hàng">
+            <div className="sb-cart-head">
+              <h3>Giỏ hàng · {count} món</h3>
+            </div>
+            <div className="sb-cart-list">
+              {entries.length === 0 && (
+                <p>Chọn món yêu thích để thêm vào giỏ.</p>
+              )}
+              {entries.map((entry) => {
+                const item = items.find((item) => item.id === entry.itemId);
+                if (!item)
+                  return (
+                    <div className="sb-cart-item" key={entry.id}>
+                      <p>Món không còn bán · {entry.quantity} ly</p>
+                      <button
+                        disabled={cartLocked}
+                        onClick={() =>
+                          setEntries((old) =>
+                            old.filter((other) => other.id !== entry.id),
+                          )
+                        }
+                      >
+                        Bỏ món không còn bán
+                      </button>
+                    </div>
+                  );
+                return (
+                  <div className="sb-cart-item" key={entry.id}>
+                    <div className="sb-cart-item-top">
+                      <strong>{item.name}</strong>
+                      <button
+                        className="sb-cart-remove"
+                        aria-label={`Bỏ ${item.name} khỏi giỏ`}
+                        disabled={cartLocked}
+                        onClick={() =>
+                          setEntries((old) =>
+                            old.filter((other) => other.id !== entry.id),
+                          )
+                        }
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <div className="sb-cart-item-bottom">
+                      <div className="sb-cart-qty-group">
+                        <div className="quantity mini-quantity">
+                          <button
+                            disabled={cartLocked}
+                            aria-label={`Giảm số lượng ${item.name}`}
+                            onClick={() => updateEntry(entry.id, -1)}
+                          >
+                            <IconMinus size={12} />
+                          </button>
+                          <b>{entry.quantity}</b>
+                          <button
+                            disabled={cartLocked}
+                            aria-label={`Tăng số lượng ${item.name}`}
+                            onClick={() => updateEntry(entry.id, 1)}
+                          >
+                            <IconPlus size={12} />
+                          </button>
+                        </div>
+                        {entry.quantity > 1 && (
+                          <button
+                            className="sb-split-btn"
+                            disabled={cartLocked}
+                            onClick={() => splitEntry(entry.id)}
+                          >
+                            Tách ly
+                          </button>
+                        )}
+                      </div>
+                      <span className="sb-cart-subtotal">
+                        {money(item.priceVnd * entry.quantity)}
+                      </span>
+                    </div>
+                    <input
+                      className="sb-cart-note-input"
+                      aria-label={`Ghi chú cho ${item.name}`}
+                      placeholder="Ghi chú cho ly này…"
+                      maxLength={500}
+                      value={entry.note}
+                      disabled={cartLocked}
+                      onChange={(event) =>
+                        setEntries((old) =>
+                          old.map((other) =>
+                            other.id === entry.id
+                              ? { ...other, note: event.target.value }
+                              : other,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            <div className="sb-cart-foot">
+              <div className="sb-cart-total-row">
+                <span>Tổng cộng</span>
+                <strong>{money(total)}</strong>
+              </div>
+            </div>
+          </aside>
+        </div>
       )}
       {access && (
-        <div className="customer-bottom">
-          <b>{access.table.name}</b>
+        <div className="customer-bottom sb-bottom-bar">
+          <b className="table-chip">{access.table.name}</b>
           <label className="note-field">
             Ghi chú
             <input
               value={note}
               onChange={(event) => setNote(event.target.value)}
-              maxLength={1000}
+              maxLength={497}
+              disabled={cartLocked}
             />
           </label>
           <div className="cart-total">
-            <span>{count} món</span>
-            <strong>
-              {money(
-                items.reduce(
-                  (sum, item) => sum + item.priceVnd * (cart[item.id] || 0),
-                  0,
-                ),
-              )}
-            </strong>
+            <span>
+              <IconBag size={14} /> {count} món
+            </span>
+            <strong>{money(total)}</strong>
           </div>
           <button
-            className="primary-button"
+            className="sb-submit-btn"
             disabled={
               action.busy ||
               !count ||
@@ -423,7 +683,7 @@ export function Menu() {
             }
             onClick={() => void submit()}
           >
-            Gửi yêu cầu →
+            Gửi yêu cầu <IconArrowRight size={16} />
           </button>
         </div>
       )}
