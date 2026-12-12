@@ -1,3 +1,4 @@
+import { assertOrderTotalVnd } from '../../shared/order-totals.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import type {
@@ -173,6 +174,13 @@ export class ServiceFlow {
         idempotencyKey,
       );
       if (cached) {
+        const payload = cached.body as CreateOrderResponse;
+        if (payload.mode === 'PENDING') {
+          const pending = await this.pendingStore.getPendingRequest(
+            payload.request.id,
+          );
+          if (pending) this.publisher.emitOrderPending(pending.request);
+        }
         return {
           statusCode: cached.statusCode,
           payload: cached.body as CreateOrderResponse,
@@ -308,6 +316,7 @@ export class ServiceFlow {
       0,
     );
 
+    assertOrderTotalVnd(totalVnd);
     const pendingRequest: PendingOrderRequestDto = {
       id: requestId,
       tableId: table.id,
@@ -319,31 +328,26 @@ export class ServiceFlow {
       expiresAt: new Date(nowMs + this.pendingTtlSeconds * 1000).toISOString(),
     };
 
-    await this.pendingStore.savePendingRequest(
-      { request: pendingRequest, pendingToken },
-      this.pendingTtlSeconds,
-    );
-
-    // Emit ONLY to POS (never to KDS before approval & PostgreSQL commit).
-    this.publisher.emitOrderPending(pendingRequest);
-
     const payload: CreateOrderResponse = {
       mode: 'PENDING',
       request: pendingRequest,
       pendingToken,
     };
-
-    if (idempotencyKey) {
-      await this.pendingStore.saveIdempotencyRecord(
-        'create-order',
-        idempotencyKey,
-        {
-          statusCode: 202,
-          body: payload,
-          createdAt: new Date(nowMs).toISOString(),
-        },
-      );
-    }
+    await this.pendingStore.savePendingRequest(
+      { request: pendingRequest, pendingToken },
+      this.pendingTtlSeconds,
+      idempotencyKey
+        ? {
+            key: idempotencyKey,
+            response: {
+              statusCode: 202,
+              body: payload,
+              createdAt: new Date(nowMs).toISOString(),
+            },
+          }
+        : undefined,
+    );
+    this.publisher.emitOrderPending(pendingRequest);
 
     return { statusCode: 202, payload };
   }

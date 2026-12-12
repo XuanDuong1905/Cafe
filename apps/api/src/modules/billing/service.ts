@@ -1,4 +1,5 @@
 import { buildReceipt } from './receipt.js';
+import { assertOrderTotalVnd } from '../../shared/order-totals.js';
 import { createHash } from 'node:crypto';
 import type {
   CreateInvoiceBody,
@@ -296,6 +297,7 @@ export class BillingService {
         0,
       );
       const nowIso = new Date(this.now()).toISOString();
+      assertOrderTotalVnd(totalVnd);
 
       const invoice = await tx.createInvoiceWithAllocations({
         requestFingerprint,

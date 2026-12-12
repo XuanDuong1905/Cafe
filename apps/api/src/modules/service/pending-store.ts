@@ -31,6 +31,7 @@ export interface PendingRequestStore {
   savePendingRequest(
     record: StoredPendingRequest,
     ttlSeconds?: number,
+    idempotency?: { key: string; response: StoredIdempotencyRecord },
   ): Promise<void>;
   getPendingRequest(requestId: string): Promise<StoredPendingRequest | null>;
   listPendingRequests(tableId?: string): Promise<StoredPendingRequest[]>;
@@ -63,6 +64,7 @@ end
 // that ran before a runtime error. Never overwrite another guest's request.
 const SAVE_PENDING_LUA = `
 if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+if #KEYS == 4 and redis.call('EXISTS', KEYS[4]) == 1 then return 0 end
 for i = 2, 3 do
   local kind = redis.call('TYPE', KEYS[i]).ok
   if kind ~= 'none' and kind ~= 'set' then
@@ -73,6 +75,7 @@ redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
 redis.call('SADD', KEYS[2], ARGV[3])
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[2]) + 60)
 redis.call('SADD', KEYS[3], ARGV[3])
+if #KEYS == 4 then redis.call('SET', KEYS[4], ARGV[4], 'EX', ARGV[5]) end
 return 1
 `;
 
@@ -99,6 +102,7 @@ export class RedisPendingStore implements PendingRequestStore {
   public async savePendingRequest(
     record: StoredPendingRequest,
     ttlSeconds = this.defaultPendingTtlSeconds,
+    idempotency?: { key: string; response: StoredIdempotencyRecord },
   ): Promise<void> {
     const reqKey = REDIS_KEYS.pendingRequest(record.request.id);
     const tableIndexKey = REDIS_KEYS.pendingTableIndex(record.request.tableId);
@@ -106,13 +110,24 @@ export class RedisPendingStore implements PendingRequestStore {
 
     const saved = await this.redis.eval(
       SAVE_PENDING_LUA,
-      3,
-      reqKey,
-      tableIndexKey,
-      allIndexKey,
+      idempotency ? 4 : 3,
+      ...[
+        reqKey,
+        tableIndexKey,
+        allIndexKey,
+        ...(idempotency
+          ? [REDIS_KEYS.idempotency('create-order', idempotency.key)]
+          : []),
+      ],
       JSON.stringify(record),
       ttlSeconds,
       record.request.id,
+      ...(idempotency
+        ? [
+            JSON.stringify(idempotency.response),
+            DEFAULT_IDEMPOTENCY_TTL_SECONDS,
+          ]
+        : []),
     );
     if (saved !== 1) throw requestAlreadyExists();
   }
@@ -244,8 +259,15 @@ export class InMemoryPendingStore implements PendingRequestStore {
   public async savePendingRequest(
     record: StoredPendingRequest,
     ttlSeconds = this.defaultPendingTtlSeconds,
+    idempotency?: { key: string; response: StoredIdempotencyRecord },
   ): Promise<void> {
     const existing = this.pending.get(record.request.id);
+    const cached =
+      idempotency &&
+      this.idempotency.get(
+        REDIS_KEYS.idempotency('create-order', idempotency.key),
+      );
+    if (cached && cached.expiresAtMs > this.now()) throw requestAlreadyExists();
     if (
       existing &&
       existing.expiresAtMs > this.now() &&
@@ -256,6 +278,14 @@ export class InMemoryPendingStore implements PendingRequestStore {
       value: structuredClone(record),
       expiresAtMs: this.now() + ttlSeconds * 1000,
     });
+    if (idempotency)
+      this.idempotency.set(
+        REDIS_KEYS.idempotency('create-order', idempotency.key),
+        {
+          value: structuredClone(idempotency.response),
+          expiresAtMs: this.now() + DEFAULT_IDEMPOTENCY_TTL_SECONDS * 1000,
+        },
+      );
   }
 
   public async getPendingRequest(

@@ -10,7 +10,7 @@ Biên nhận duyệt theo mã yêu cầu là nguồn khôi phục duy nhất. Du
 
 | Method | Đường dẫn dưới `/api` | Quyền / hành vi |
 | --- | --- | --- |
-| POST | `/auth/login` | `{ username, password, keepSignedIn? }` → `{ accessToken, expiresAt, user }`; phiên 12 giờ hoặc 7 ngày; giới hạn 10 lần/phút/IP |
+| POST | `/auth/login` | `{ username, password, keepSignedIn? }` → `{ accessToken, expiresAt, user }`; phiên 12 giờ hoặc 7 ngày; giới hạn 10 lần/phút cho mỗi cặp IP kết nối và tên tài khoản |
 | GET | `/auth/me` | Nhân viên đang có phiên hợp lệ; trả `{ user }` |
 | POST | `/auth/logout` | Thu hồi phiên hiện tại; trả 204 |
 | GET | `/menu` | Công khai; gồm nhóm, mô tả, giá, trạng thái; ẩn `NGUNG_BAN` |

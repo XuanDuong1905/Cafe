@@ -37,6 +37,8 @@ const env = {
   ALLOW_DEV_STAFF_HEADERS: 'false',
   NODE_ENV: 'test',
   JWT_SECRET: randomBytes(32).toString('hex'),
+  // Keep test dependency optimization separate from a running development web server.
+  VITE_CACHE_DIR: resolve(databaseDir, 'vite-cache'),
 };
 env.API_PORT = String(await availablePort());
 env.WEB_PORT = String(await availablePort());
@@ -119,7 +121,9 @@ try {
     '--import',
     'tsx',
     '--test',
+    '--test-concurrency=1',
     'apps/api/src/integration/full-flow.test.ts',
+    'apps/api/src/integration/review-regressions.test.ts',
   ]);
   if (process.argv.includes('--browser')) {
     await startServer(

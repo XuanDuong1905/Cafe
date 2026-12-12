@@ -1,20 +1,91 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CreateInvoiceResponse,
   OrderInvoicesResponse,
   PaymentMethod,
   PosOverviewResponse,
 } from '@cafe/contracts';
-import { apiRequest, money, timeAgo } from '../../lib/api';
+import {
+  ApiFailure,
+  apiRequest,
+  errorMessage,
+  getStaff,
+  money,
+  timeAgo,
+} from '../../lib/api';
 import { useAction, useResource } from '../../lib/hooks';
 import { useRealtime } from '../../lib/socket';
+interface PaymentAttempt {
+  orderId: string;
+  paymentMethod: PaymentMethod;
+  status: 'pending' | 'paid';
+}
+function readPayment(key: string): PaymentAttempt | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(key) || 'null');
+    return value &&
+      typeof value.orderId === 'string' &&
+      ['CASH', 'BANK_TRANSFER'].includes(value.paymentMethod) &&
+      ['pending', 'paid'].includes(value.status)
+      ? value
+      : null;
+  } catch {
+    return null;
+  }
+}
 export function POS() {
   const resource = useResource<PosOverviewResponse>(
     '/api/service/pos/overview',
   );
   const action = useAction(resource.reload);
+  const [paymentKey] = useState(() => `cafe:last-payment:${getStaff()!.id}`);
+  const [attempt, setAttempt] = useState(() => readPayment(paymentKey));
+  const initialAttempt = useRef(attempt);
+  const [recoveryError, setRecoveryError] = useState('');
+  const remember = useCallback(
+    (value: PaymentAttempt | null) => {
+      if (value) sessionStorage.setItem(paymentKey, JSON.stringify(value));
+      else sessionStorage.removeItem(paymentKey);
+      setAttempt(value);
+    },
+    [paymentKey],
+  );
+  const recoverInvoice = useCallback(
+    async (value: PaymentAttempt) => {
+      try {
+        const result = await apiRequest<OrderInvoicesResponse>(
+          `/api/orders/${value.orderId}/invoices`,
+        );
+        const current = readPayment(paymentKey);
+        if (
+          !current ||
+          current.orderId !== value.orderId ||
+          current.paymentMethod !== value.paymentMethod
+        )
+          return false;
+        if (!result.invoices.length) {
+          setRecoveryError(
+            'Chưa có hóa đơn. Bạn có thể thử lại cùng giao dịch.',
+          );
+          return false;
+        }
+        setInvoices(result);
+        remember({ ...value, status: 'paid' });
+        setRecoveryError('');
+        return true;
+      } catch (error) {
+        setRecoveryError(errorMessage(error));
+        return false;
+      }
+    },
+    [remember, paymentKey],
+  );
+  useEffect(() => {
+    if (initialAttempt.current) void recoverInvoice(initialAttempt.current);
+  }, [recoverInvoice]);
   const live = useRealtime({ room: 'pos' }, () => {
     void resource.reload();
+    if (attempt?.status === 'pending') void recoverInvoice(attempt);
   });
   const [selected, setSelected] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('CASH');
@@ -33,12 +104,69 @@ export function POS() {
     action.run(() =>
       apiRequest(path, { method: 'POST', body: JSON.stringify(body) }),
     );
+  const collect = (value: PaymentAttempt) =>
+    action.run(async () => {
+      remember({ ...value, status: 'pending' });
+      setRecoveryError('');
+      try {
+        const result = await apiRequest<CreateInvoiceResponse>(
+          '/api/invoices',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              orderId: value.orderId,
+              paymentMethod: value.paymentMethod,
+            }),
+          },
+        );
+        setInvoices({
+          orderId: result.order.id,
+          totalVnd: result.order.totalVnd,
+          paidVnd: result.order.paidVnd,
+          remainingVnd: result.order.remainingVnd,
+          invoices: [result.invoice],
+        });
+        remember({ ...value, status: 'paid' });
+      } catch (error) {
+        if (
+          error instanceof ApiFailure &&
+          error.status < 500 &&
+          ![401, 409].includes(error.status)
+        )
+          remember(null);
+        else if (await recoverInvoice(value)) return;
+        throw error;
+      }
+    }, 'Đã ghi nhận thanh toán.');
   return (
     <div className="pos-workspace live-pos">
       <div className="page-heading">
         <h1>Phục vụ · POS</h1>
         <span role="status">{live}</span>
       </div>
+      {attempt && (attempt.status === 'pending' || !invoices) && (
+        <section className="notice" role="status">
+          <p>
+            Đang đối chiếu thanh toán đơn {attempt.orderId}. {recoveryError}
+          </p>
+          <div className="inline-actions">
+            <button
+              disabled={action.busy}
+              onClick={() => void recoverInvoice(attempt)}
+            >
+              Kiểm tra lại hóa đơn
+            </button>
+            {attempt.status === 'pending' && (
+              <button
+                disabled={action.busy}
+                onClick={() => void collect(attempt)}
+              >
+                Thử lại thanh toán
+              </button>
+            )}
+          </div>
+        </section>
+      )}
       {!data && !resource.error && (
         <p role="status">Đang tải dữ liệu phục vụ…</p>
       )}
@@ -212,6 +340,7 @@ export function POS() {
                   className="primary-button pos-btn primary"
                   disabled={
                     action.busy ||
+                    attempt?.status === 'pending' ||
                     order.paidVnd > 0 ||
                     order.totalVnd <= 0 ||
                     order.items.some(
@@ -222,25 +351,11 @@ export function POS() {
                     )
                   }
                   onClick={() =>
-                    void action.run(async () => {
-                      const result = await apiRequest<CreateInvoiceResponse>(
-                        '/api/invoices',
-                        {
-                          method: 'POST',
-                          body: JSON.stringify({
-                            orderId: order.id,
-                            paymentMethod: method,
-                          }),
-                        },
-                      );
-                      setInvoices({
-                        orderId: result.order.id,
-                        totalVnd: result.order.totalVnd,
-                        paidVnd: result.order.paidVnd,
-                        remainingVnd: result.order.remainingVnd,
-                        invoices: [result.invoice],
-                      });
-                    }, 'Đã ghi nhận thanh toán.')
+                    void collect({
+                      orderId: order.id,
+                      paymentMethod: method,
+                      status: 'pending',
+                    })
                   }
                 >
                   Thanh toán toàn bộ
@@ -288,7 +403,14 @@ export function POS() {
             <h2>Hóa đơn đã thu</h2>
             <div className="inline-actions">
               <button onClick={() => window.print()}>In hóa đơn</button>
-              <button onClick={() => setInvoices(null)}>Đóng hóa đơn</button>
+              <button
+                onClick={() => {
+                  setInvoices(null);
+                  remember(null);
+                }}
+              >
+                Đóng hóa đơn
+              </button>
             </div>
           </div>
           {invoices.invoices.length === 0 && (

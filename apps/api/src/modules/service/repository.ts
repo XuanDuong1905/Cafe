@@ -1,4 +1,7 @@
-import { computeOrderTotals } from '../../shared/order-totals.js';
+import {
+  assertOrderTotalVnd,
+  computeOrderTotals,
+} from '../../shared/order-totals.js';
 export { computeOrderTotals } from '../../shared/order-totals.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 
@@ -473,7 +476,9 @@ export class InMemoryServiceRepository implements ServiceRepository {
           target.orderItems.set(item.id, item);
         }
 
-        return buildOrderDto(target, order);
+        const dto = buildOrderDto(target, order);
+        assertOrderTotalVnd(dto.totalVnd);
+        return dto;
       },
 
       addOrderItems: async (orderId, items) => {
@@ -506,7 +511,9 @@ export class InMemoryServiceRepository implements ServiceRepository {
           target.orderItems.set(item.id, item);
         }
 
-        return buildOrderDto(target, order);
+        const dto = buildOrderDto(target, order);
+        assertOrderTotalVnd(dto.totalVnd);
+        return dto;
       },
 
       updateOrderStatus: async (orderId, status) => {
@@ -570,6 +577,7 @@ export class InMemoryServiceRepository implements ServiceRepository {
           );
         }
         order.updatedAt = now;
+        assertOrderTotalVnd(buildOrderDto(target, order).totalVnd);
         return {
           item: structuredClone(item),
           order: buildOrderDto(target, order),

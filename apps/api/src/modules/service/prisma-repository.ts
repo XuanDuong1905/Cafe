@@ -1,3 +1,4 @@
+import { assertOrderTotalVnd } from '../../shared/order-totals.js';
 import { randomBytes } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import type { OrderItemAuditLogDto } from '@cafe/contracts';
@@ -13,6 +14,11 @@ export class PrismaServiceRepository implements ServiceRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
   private handle(db: Prisma.TransactionClient): ServiceTransaction {
+    const checkedOrder = (row: Parameters<typeof mapOrder>[0]) => {
+      const order = mapOrder(row);
+      assertOrderTotalVnd(order.totalVnd);
+      return order;
+    };
     const orderInclude = { items: { orderBy: { createdAt: 'asc' as const } } };
     const findOrderById: ServiceTransaction['findOrderById'] = async (id) => {
       const row = await db.order.findUnique({
@@ -111,14 +117,14 @@ export class PrismaServiceRepository implements ServiceRepository {
         return row ? mapOrder(row) : null;
       },
       createOrder: async ({ items, ...input }) =>
-        mapOrder(
+        checkedOrder(
           await db.order.create({
             data: { ...input, items: { create: items } },
             include: orderInclude,
           }),
         ),
       addOrderItems: async (id, items) =>
-        mapOrder(
+        checkedOrder(
           await db.order.update({
             where: { id },
             data: { items: { create: items }, updatedAt: new Date() },
@@ -157,6 +163,7 @@ export class PrismaServiceRepository implements ServiceRepository {
             'ORDER_ITEM_NOT_FOUND',
             'Không tìm thấy món.',
           );
+        assertOrderTotalVnd(result.order.totalVnd);
         await db.order.update({
           where: { id: result.order.id },
           data: { updatedAt: new Date() },

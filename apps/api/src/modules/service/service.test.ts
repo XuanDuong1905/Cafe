@@ -88,6 +88,42 @@ function createFixture(options?: {
 }
 
 describe('ServiceFlow acceptance criteria (TV1)', () => {
+  it('replays the same pending request when its atomic save succeeds but the reply is lost', async (t) => {
+    const { service, pendingStore, events } = createFixture();
+    const save = pendingStore.savePendingRequest.bind(pendingStore);
+    let fail = true;
+    t.mock.method(pendingStore, 'savePendingRequest', async (...args: Parameters<typeof save>) => {
+      await save(...args);
+      if (fail) { fail = false; throw new Error('Lost Redis reply after commit'); }
+    });
+    const body = { qrCode: 'QR-B01', items: [{ menuItemId: 'coffee', quantity: 1 }] };
+    await assert.rejects(() => service.createOrder(body, { idempotencyKey: 'pending-retry' }));
+    const original = (await pendingStore.listPendingRequests())[0];
+    const retried = await service.createOrder(body, { idempotencyKey: 'pending-retry' });
+    assert.equal(retried.payload.mode, 'PENDING');
+    if (retried.payload.mode !== 'PENDING') return;
+    assert.equal(retried.payload.request.id, original.request.id);
+    assert.equal(retried.payload.pendingToken, original.pendingToken);
+    assert.equal((await pendingStore.listPendingRequests()).length, 1);
+    assert.equal(events.filter(event => event.type === 'order:pending').length, 1);
+  });
+  it('rejects oversized pending requests, add-ons and quantity edits without committing them', async () => {
+    const { service, repository, serverStaff, pendingStore } = createFixture();
+    repository.upsertFallbackMenuItem({ id: 'coffee', code: 'CF01', name: 'Coffee', priceVnd: 10000000, available: true });
+    const tooBig = { qrCode: 'QR-B01', items: [1, 2, 3].map(() => ({ menuItemId: 'coffee', quantity: 100 })) };
+    await assert.rejects(() => service.createOrder(tooBig), error => error instanceof ServiceError && error.statusCode === 400);
+    assert.equal((await pendingStore.listPendingRequests()).length, 0);
+    const small = await service.createOrder({ qrCode: 'QR-B01', items: [{ menuItemId: 'coffee', quantity: 100 }, { menuItemId: 'coffee', quantity: 100 }, { menuItemId: 'coffee', quantity: 1 }] });
+    if (small.payload.mode !== 'PENDING') throw new Error('Expected pending');
+    const approved = await service.approvePendingRequest(small.payload.request.id, serverStaff);
+    const options = { sessionToken: approved.sessionToken };
+    await assert.rejects(() => service.addItemsToOrder(approved.order.id, { items: [{ menuItemId: 'coffee', quantity: 100 }] }, options), error => error instanceof ServiceError && error.statusCode === 400);
+    await assert.rejects(() => service.updateOrderItem(approved.order.id, approved.order.items[2].id, { quantity: 100 }, options), error => error instanceof ServiceError && error.statusCode === 400);
+    const order = await service.getOrder(approved.order.id, options);
+    assert.equal(order.items.length, 3);
+    assert.equal(order.items[2].quantity, 1);
+    assert.equal(order.totalVnd, 2010000000);
+  });
   it('excludes unavailable items immediately and closes an all-unavailable session without collecting money', async () => {
     const { service, serverStaff, baristaStaff } = createFixture();
     const created = await service.createOrder({ qrCode: 'QR-B01', items: [{ menuItemId: 'coffee', quantity: 2 }] });

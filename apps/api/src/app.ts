@@ -67,9 +67,13 @@ export function createApplication(
     pendingStore,
     auth,
   });
-  const revoke = (staffId: string) => {
+  const revoke = (staffId: string, sessionId?: string) => {
     for (const socket of gateway.io.sockets.sockets.values())
-      if (socket.data.staff?.id === staffId) socket.disconnect(true);
+      if (
+        socket.data.staff?.id === staffId &&
+        (!sessionId || socket.data.staff.sessionId === sessionId)
+      )
+        socket.disconnect(true);
   };
   const flow = new ServiceFlow({
     repository,

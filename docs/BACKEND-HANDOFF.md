@@ -39,8 +39,16 @@ npm.cmd run build
 
 ## Kiểm tra
 
+Các sửa lỗi sau review ngày 12/12/2026:
+
+- Redis lưu yêu cầu chờ duyệt và phản hồi chống gửi trùng trong cùng Lua script; thử lại sau khi mất phản hồi giữ nguyên mã yêu cầu và token.
+- POS lưu giao dịch thanh toán gần nhất trong sessionStorage theo nhân viên. Khi mất phản hồi, dùng “Kiểm tra lại hóa đơn” để đối chiếu; “Thử lại thanh toán” giữ nguyên đơn, phương thức và mã chống gửi trùng. Tải lại trang vẫn khôi phục phiếu đã thu cho tới khi đóng phiếu. Phạm vi lưu là tab hiện tại.
+- Giới hạn đăng nhập tách theo IP kết nối và tên tài khoản, để một tài khoản nhập sai không khóa các nhân viên khác dùng chung proxy. Không tin header IP do client tự gửi.
+- Đăng xuất chỉ ngắt realtime của phiên bị thu hồi; khóa tài khoản, đổi mật khẩu hoặc vai trò vẫn thu hồi mọi phiên của tài khoản.
+- Tổng đơn tối đa 2.147.483.647 VND theo kiểu số tiền hiện tại trong PostgreSQL. Tạo yêu cầu, duyệt gộp, gọi thêm và sửa số lượng vượt mức trả 400; các thay đổi trong transaction được rollback. Thanh toán kiểm tra lại giới hạn trước khi ghi hóa đơn. Không cần migration mới.
+
 `npm.cmd test`, `npm.cmd run typecheck`, `npm.cmd run build`, `npm.cmd run test:e2e`.
 
 Runner E2E tạo PostgreSQL riêng, áp dụng đủ migration và seed; có thể đặt `REDIS_TEST_BINARY` để dùng Redis thật. Bộ kiểm thử bao gồm thanh toán đầy đủ/chặn thanh toán phần, món báo hết, giữ phiếu khi đổi tên, thử lại/chống thu đồng thời, báo cáo theo kỳ, thu hồi phiên, cờ quản trị, ghi chú riêng, dropdown bàn và ghi nhớ đăng nhập giữa các tab. Không chạy seed vào database vận hành để kiểm thử.
 
-Đã chạy: typecheck, build, 41 unit/router/API-client test, 6 PostgreSQL/Redis integration test và 10 Chromium test đều qua. Phiếu PDF kiểm thử ở `test-results/receipt-80mm.pdf`. Migration đã áp dụng vào database local; không có đơn cũ đang mở đã thu một phần tại thời điểm kiểm tra.
+Đã chạy sau sửa review: typecheck, build, 43 unit/router/API-client test, 10 PostgreSQL/Redis integration test và 11 Chromium test đều qua. Các ca mới kiểm tra mất phản hồi Redis, giới hạn tiền và rollback, đăng xuất đúng phiên, giới hạn đăng nhập qua proxy, mất phản hồi thanh toán và khôi phục phiếu sau reload với đúng một hóa đơn. Runner dùng cache Vite riêng để tránh xung đột với web dev đang chạy. Phiếu PDF kiểm thử ở `test-results/receipt-80mm.pdf`.
