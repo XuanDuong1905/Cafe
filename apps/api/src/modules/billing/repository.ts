@@ -1,3 +1,6 @@
+import { computeOrderTotals } from '../../shared/order-totals.js';
+export { computeOrderTotals } from '../../shared/order-totals.js';
+import { buildReceipt } from './receipt.js';
 import { randomUUID } from 'node:crypto';
 
 import type {
@@ -20,6 +23,8 @@ export interface BillingOrderContext {
 }
 
 export interface CreateInvoiceRecordInput {
+  tableName: string;
+  cashierName: string;
   requestFingerprint: string;
   orderId: string;
   idempotencyKey?: string;
@@ -68,29 +73,6 @@ export interface BillingRepository {
   runInTransaction<T>(fn: (tx: BillingTransaction) => Promise<T>): Promise<T>;
   findOrderById(orderId: string): Promise<OrderDto | null>;
   listInvoicesByOrderId(orderId: string): Promise<InvoiceDto[]>;
-}
-
-export function computeOrderTotals(items: OrderItemDto[]): {
-  totalVnd: number;
-  paidVnd: number;
-  remainingVnd: number;
-} {
-  let totalVnd = 0;
-  let paidVnd = 0;
-
-  for (const item of items) {
-    if (item.status === 'CANCELLED') {
-      continue;
-    }
-    totalVnd += item.quantity * item.unitPriceVnd;
-    paidVnd += item.paidQuantity * item.unitPriceVnd;
-  }
-
-  return {
-    totalVnd,
-    paidVnd,
-    remainingVnd: Math.max(0, totalVnd - paidVnd),
-  };
 }
 
 interface InMemoryBillingState {
@@ -248,6 +230,11 @@ export class InMemoryBillingRepository implements BillingRepository {
           allocations,
         };
 
+        invoice.receipt = buildReceipt(
+          invoice,
+          input.tableName,
+          input.cashierName,
+        );
         draft.invoices.set(invoiceId, invoice);
         if (input.idempotencyKey) {
           draft.invoiceIdByIdempotencyKey.set(input.idempotencyKey, invoiceId);

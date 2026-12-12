@@ -1,3 +1,4 @@
+import { buildReceipt } from './receipt.js';
 import { createHash } from 'node:crypto';
 import type {
   CreateInvoiceBody,
@@ -196,6 +197,13 @@ export class BillingService {
             isReplay: true,
             response: {
               invoice: existingInvoice,
+              receipt:
+                existingInvoice.receipt ??
+                buildReceipt(
+                  existingInvoice,
+                  reloaded.table.name,
+                  staff.fullName || existingInvoice.collectedByStaffId,
+                ),
               order: reloaded.order,
               session: reloaded.session,
               table: reloaded.table,
@@ -232,99 +240,48 @@ export class BillingService {
         );
       }
 
-      const unresolvedItems = order.items.filter(
-        (item) => item.status === 'UNAVAILABLE',
+      const billableItems = order.items.filter(
+        (item) => item.status !== 'CANCELLED' && item.status !== 'UNAVAILABLE',
       );
-      if (unresolvedItems.length > 0) {
+      if (billableItems.some((item) => item.status !== 'SERVED')) {
         throw new ServiceError(
           409,
-          'UNRESOLVED_UNAVAILABLE_ITEMS',
-          'Đơn còn món không thể phục vụ chưa được khách xác nhận xử lý, chưa thể chốt thanh toán.',
-          { itemIds: unresolvedItems.map((i) => i.id) },
+          'INVALID_STATE_TRANSITION',
+          'Cần giao toàn bộ món hợp lệ trước khi thanh toán.',
         );
       }
-
-      const itemById = new Map(order.items.map((item) => [item.id, item]));
-      const allocationsToBill: Array<{
-        orderItemId: string;
-        itemName: string;
-        quantity: number;
-        unitPriceVnd: number;
-        lineTotalVnd: number;
-      }> = [];
-
-      if (requestedAllocations) {
-        for (const reqAlloc of requestedAllocations) {
-          const item = itemById.get(reqAlloc.orderItemId);
-          if (!item) {
-            throw new ServiceError(
-              404,
-              'ORDER_ITEM_NOT_FOUND',
-              'Không tìm thấy dòng món trong đơn hàng.',
-              { orderItemId: reqAlloc.orderItemId },
-            );
-          }
-
-          if (item.status !== 'SERVED') {
-            throw new ServiceError(
-              409,
-              'INVALID_STATE_TRANSITION',
-              'Chỉ được thanh toán các dòng món đã giao (SERVED).',
-              { orderItemId: item.id, currentStatus: item.status },
-            );
-          }
-
-          const remainingQty = item.quantity - item.paidQuantity;
-          if (reqAlloc.quantity > remainingQty) {
-            throw new ServiceError(
-              400,
-              'VALIDATION_ERROR',
-              'Số lượng thanh toán vượt quá phần chưa thanh toán của dòng món.',
-              {
-                orderItemId: item.id,
-                requested: reqAlloc.quantity,
-                remainingQty,
-              },
-            );
-          }
-
-          allocationsToBill.push({
-            orderItemId: item.id,
-            itemName: item.name,
-            quantity: reqAlloc.quantity,
-            unitPriceVnd: item.unitPriceVnd,
-            lineTotalVnd: reqAlloc.quantity * item.unitPriceVnd,
-          });
-        }
-      } else {
-        const unservedActiveItems = order.items.filter(
-          (item) => item.status !== 'CANCELLED' && item.status !== 'SERVED',
+      if (order.paidVnd > 0) {
+        throw new ServiceError(
+          409,
+          'INVALID_STATE_TRANSITION',
+          'Đơn cũ đã thu một phần; cần đối soát trước khi áp dụng thanh toán một hóa đơn.',
         );
-        if (unservedActiveItems.length > 0) {
-          throw new ServiceError(
-            409,
-            'INVALID_STATE_TRANSITION',
-            'Không thể chốt toàn bộ đơn khi vẫn còn món chưa giao (SERVED). Hãy chọn tách hóa đơn cho phần món đã giao.',
-            { itemIds: unservedActiveItems.map((i) => i.id) },
-          );
-        }
-
-        for (const item of order.items) {
-          if (item.status !== 'SERVED') {
-            continue;
-          }
-          const remainingQty = item.quantity - item.paidQuantity;
-          if (remainingQty > 0) {
-            allocationsToBill.push({
-              orderItemId: item.id,
-              itemName: item.name,
-              quantity: remainingQty,
-              unitPriceVnd: item.unitPriceVnd,
-              lineTotalVnd: remainingQty * item.unitPriceVnd,
-            });
-          }
-        }
       }
+      if (
+        requestedAllocations &&
+        (requestedAllocations.length !== billableItems.length ||
+          requestedAllocations.some(
+            (allocation) =>
+              !billableItems.some(
+                (item) =>
+                  item.id === allocation.orderItemId &&
+                  allocation.quantity === item.quantity,
+              ),
+          ))
+      ) {
+        throw new ServiceError(
+          400,
+          'VALIDATION_ERROR',
+          'Chỉ chấp nhận thanh toán toàn bộ đơn trong một hóa đơn.',
+        );
+      }
+      const allocationsToBill = billableItems.map((item) => ({
+        orderItemId: item.id,
+        itemName: item.name,
+        quantity: item.quantity,
+        unitPriceVnd: item.unitPriceVnd,
+        lineTotalVnd: item.quantity * item.unitPriceVnd,
+      }));
 
       if (allocationsToBill.length === 0) {
         throw new ServiceError(
@@ -342,6 +299,8 @@ export class BillingService {
 
       const invoice = await tx.createInvoiceWithAllocations({
         requestFingerprint,
+        tableName: context.table.name,
+        cashierName: staff.fullName || staff.id,
         orderId: order.id,
         idempotencyKey: normalizedIdemKey,
         paymentMethod,
@@ -358,50 +317,38 @@ export class BillingService {
         })),
       );
 
-      const addedByItemId = new Map(
-        allocationsToBill.map((a) => [a.orderItemId, a.quantity]),
-      );
-      const activeItems = order.items.filter(
-        (item) => item.status !== 'CANCELLED',
-      );
-      const allActiveItemsServedAndPaid =
-        activeItems.length > 0 &&
-        activeItems.every((item) => {
-          const newPaidQty =
-            item.paidQuantity + (addedByItemId.get(item.id) ?? 0);
-          return item.status === 'SERVED' && newPaidQty === item.quantity;
-        });
-
-      let closedSession = false;
-      if (allActiveItemsServedAndPaid) {
-        if (
-          this.pendingStore &&
-          (await this.pendingStore.listPendingRequests(order.tableId)).length
-        )
-          throw new ServiceError(
-            409,
-            'CONCURRENT_MODIFICATION',
-            'Bàn còn yêu cầu chờ duyệt. Hãy xử lý trước khi thu đủ và đóng lượt.',
-          );
-        await tx.markOrderStatus(order.id, 'PAID', nowIso);
-        await tx.closeSessionAndRevokeAccess({
-          sessionId: session.id,
-          closedByStaffId: staff.id,
-          closeReason: 'PAID_IN_FULL',
-          closedAt: nowIso,
-        });
-        await tx.updateTableStatus(order.tableId, 'EMPTY');
-        closedSession = true;
-      } else if (order.status === 'PAYMENT_PENDING') {
-        await tx.markOrderStatus(order.id, 'OPEN');
-        await tx.updateTableStatus(order.tableId, 'OCCUPIED');
+      if (
+        this.pendingStore &&
+        (await this.pendingStore.listPendingRequests(order.tableId)).length
+      ) {
+        throw new ServiceError(
+          409,
+          'CONCURRENT_MODIFICATION',
+          'Bàn còn yêu cầu chờ duyệt. Hãy xử lý trước khi thanh toán và đóng lượt.',
+        );
       }
+      await tx.markOrderStatus(order.id, 'PAID', nowIso);
+      await tx.closeSessionAndRevokeAccess({
+        sessionId: session.id,
+        closedByStaffId: staff.id,
+        closeReason: 'PAID_IN_FULL',
+        closedAt: nowIso,
+      });
+      await tx.updateTableStatus(order.tableId, 'EMPTY');
+      const closedSession = true;
 
       const reloaded = await tx.reloadOrderContext(order.id);
       return {
         isReplay: false,
         response: {
           invoice,
+          receipt:
+            invoice.receipt ??
+            buildReceipt(
+              invoice,
+              reloaded.table.name,
+              staff.fullName || staff.id,
+            ),
           order: reloaded.order,
           session: reloaded.session,
           table: reloaded.table,
@@ -413,9 +360,7 @@ export class BillingService {
     if (!txOutcome.isReplay) {
       this.publisher.emitOrderUpdated({
         order: txOutcome.response.order,
-        reason: txOutcome.response.closedSession
-          ? 'INVOICE_PAID_IN_FULL'
-          : 'INVOICE_PARTIAL_PAID',
+        reason: 'INVOICE_PAID_IN_FULL',
       });
 
       if (txOutcome.response.closedSession) {

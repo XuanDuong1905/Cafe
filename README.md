@@ -25,9 +25,9 @@ Trên macOS/Linux dùng `cp .env.example .env`. Nếu dùng cơ sở dữ liệu
 | Pha chế KDS | http://localhost:5173/kds | `barista` / `Barista@123` |
 | Quản lý | http://localhost:5173/admin | `manager` / `Manager@123` |
 
-Dùng các cửa sổ riêng hoặc tab riêng để đăng nhập nhiều vai trò. Token nhân viên lưu trong `sessionStorage` theo tab. Khách lưu thông tin sở hữu yêu cầu/lượt theo mã QR trong `localStorage` để khôi phục sau khi tải lại trang. Truy cập `/menu` thiếu QR sẽ yêu cầu quét QR tại bàn.
+Dùng các tab riêng và để tắt ghi nhớ nếu đăng nhập nhiều vai trò. Token nhân viên mặc định lưu trong `sessionStorage` theo tab; bật ghi nhớ lưu token/user trong `localStorage` và dùng chung giữa các tab. Khách lưu thông tin sở hữu yêu cầu/lượt theo mã QR trong `localStorage` để khôi phục sau khi tải lại trang. `/menu` hỗ trợ xem thực đơn và chọn bàn; quét QR mở trực tiếp đúng bàn.
 
-Đặt `JWT_SECRET` thành chuỗi ngẫu nhiên ổn định; có thể tạo bằng `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Phiên đăng nhập có hạn 8 giờ và được kiểm tra lại trong cơ sở dữ liệu trên mỗi request. Đăng xuất, khóa tài khoản, đổi vai trò hoặc mật khẩu sẽ thu hồi phiên. Không cấu hình secret trong development sẽ tạo secret tạm, làm token cũ mất hiệu lực sau khi khởi động lại API.
+Đặt `JWT_SECRET` thành chuỗi ngẫu nhiên ổn định; có thể tạo bằng `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Phiên đăng nhập có hạn 12 giờ, hoặc 7 ngày khi bật ghi nhớ, và được kiểm tra lại trong cơ sở dữ liệu trên mỗi request. Đăng xuất, khóa tài khoản, đổi vai trò hoặc mật khẩu sẽ thu hồi phiên. Không cấu hình secret trong development sẽ tạo secret tạm, làm token cũ mất hiệu lực sau khi khởi động lại API.
 
 Nếu không có `DATABASE_URL`, API `service` vẫn có thể chạy trong bộ nhớ cho phát triển riêng mô-đun. Để sử dụng giao diện, đăng nhập, quản trị và thanh toán đầy đủ phải cấu hình PostgreSQL và chạy migration/seed. Khi đã cấu hình PostgreSQL, lỗi kết nối được trả về; API không tự chuyển dữ liệu đơn sang bộ nhớ.
 
@@ -36,9 +36,9 @@ Nếu không có `DATABASE_URL`, API `service` vẫn có thể chạy trong bộ
 1. Khách mở QR bàn, chọn hai ly và gửi yêu cầu. POS nhận yêu cầu; KDS chưa thấy món.
 2. Phục vụ duyệt. Khách nhận quyền truy cập đúng lượt; KDS nhận món đã lưu PostgreSQL.
 3. Pha chế chọn **Bắt đầu pha** → **Pha xong**. POS chọn **Xác nhận giao**.
-4. POS chọn số lượng 1, **Thu phần đã chọn**. Lượt vẫn mở; thu nốt phần còn lại sẽ đóng lượt, bàn về `EMPTY`.
+4. Khi mọi món tính tiền đã giao, POS chọn **Thanh toán toàn bộ**. Một hóa đơn thu đủ, đóng lượt và trả bàn về `EMPTY`. Không thu từng phần.
 5. Quản lý xem tra cứu đơn, hóa đơn và doanh thu theo ngày Việt Nam. Tổng doanh thu tính theo thời điểm thu từng hóa đơn, số đơn hoàn tất theo thời điểm trả hết.
-6. Thử **Không thể phục vụ** kèm lý do. Khách xác nhận hủy và chọn món thay thế từ thực đơn. Nếu toàn bộ món đã hủy, POS dùng **Đóng lượt rỗng / toàn món hủy**.
+6. Thử **Không thể phục vụ** kèm lý do: món `UNAVAILABLE` hết tính tiền ngay. Khách có thể hủy/chọn món thay thế trước khi lượt đóng. Nếu không còn món tính tiền, POS dùng **Đóng lượt không có món tính tiền**.
 
 POS chỉ xác nhận thành công sau khi API trả kết quả. Thu tiền dùng `Idempotency-Key`, giữ đơn giá trên dòng món và kiểm tra số lượng chưa trả. Không đóng lượt khi bàn còn yêu cầu chờ duyệt. Biên nhận duyệt/gọi thêm được lưu cùng giao dịch để chống tạo trùng sau khi khởi động lại API. Khách lượt cũ không xem được đơn lượt mới.
 
@@ -52,7 +52,7 @@ Hóa đơn mới lưu dấu nội dung yêu cầu trong cùng transaction bằng
 
 ## Quản trị và QR
 
-Giao diện G18 dùng nhận diện xanh cobalt và kem cho thực đơn, đăng nhập, POS, KDS và Admin. Khách có thể xem/tìm món tại `/menu`; đặt món cần quét QR của bàn. Giỏ hàng hỗ trợ tách ly và ghi chú riêng từng ly. Nhân viên đăng nhập tại `/login` được đưa đến khu vực tương ứng với vai trò do API trả về. POS lưu biên nhận thanh toán để xem/in cả sau khi lượt đã đóng.
+Giao diện G18 dùng nhận diện xanh cobalt và kem cho thực đơn, đăng nhập, POS, KDS và Admin. Khách có thể xem/tìm món tại `/menu`, quét QR hoặc chọn bàn; yêu cầu đầu vẫn cần nhân viên duyệt. Giỏ hàng hỗ trợ tách ly và ghi chú riêng từng ly. Nhân viên đăng nhập tại `/login` được đưa đến khu vực tương ứng với vai trò do API trả về. POS xem/in snapshot phiếu 80mm sau khi lượt đóng. Tổng thu ca POS tính theo nhân viên từ đầu phiên đăng nhập.
 
 Admin hỗ trợ thêm/sửa món, trạng thái bán, giá; cấu hình bàn/QR; cấp tài khoản, đổi vai trò và khóa/mở khóa; lọc đơn theo ngày/bàn/trạng thái; xem hóa đơn và doanh thu. Không xóa món đã có giao dịch, không ngừng dùng bàn đang có lượt mở và không tự khóa/hạ quyền tài khoản quản lý đang dùng.
 
@@ -81,7 +81,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`test:e2e` dựng database riêng, chạy bộ integration rồi mở Chromium headless để kiểm tra khách/POS/KDS/Admin, mất kết nối, chia hóa đơn, QR, phân quyền, biểu mẫu và báo món không phục vụ được. Bộ frontend integration kiểm tra thêm tìm món, tách ly/ghi chú, gửi lại sau lỗi mạng, đăng nhập theo vai trò, bàn phím trong hộp thoại và chiều rộng 320/768/1024/1440px. Screenshot và trace khi lỗi nằm trong `test-results/`; ảnh giao diện tích hợp có tiền tố `integrated-`. Trên Linux, chạy embedded PostgreSQL bằng tài khoản thường.
+`test:e2e` dựng database riêng, chạy bộ integration rồi mở Chromium headless để kiểm tra khách/POS/KDS/Admin, mất kết nối, thanh toán toàn bộ, QR, phân quyền, biểu mẫu và báo món không phục vụ được. Bộ frontend integration kiểm tra thêm tìm/chọn bàn, tách ly/ghi chú, gửi lại sau lỗi mạng, đăng nhập ghi nhớ, bàn phím trong hộp thoại và chiều rộng 320/768/1024/1440px. Screenshot và trace khi lỗi nằm trong `test-results/`; ảnh giao diện tích hợp có tiền tố `integrated-`. Trên Linux, chạy embedded PostgreSQL bằng tài khoản thường.
 
 ## Chạy bản build
 
@@ -98,4 +98,5 @@ Production yêu cầu `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` ít nhất 32 k�
 - [Phân công và checklist hoàn thiện](docs/PHAN-CONG-HOAN-THIEN-APP.md)
 - [Báo cáo PA03](docs/pa03/BAO-CAO-PA03.md)
 - [API và quy tắc tích hợp](docs/API.md)
+- [Backend handoff và chuyển đổi quy tắc thanh toán](docs/BACKEND-HANDOFF.md)
 - [Kết quả kiểm tra](docs/KIEM-THU-HOAN-THIEN.md)

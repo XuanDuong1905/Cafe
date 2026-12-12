@@ -13,6 +13,7 @@ export function Login({ onSuccess, onGoHome }: LoginProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [keepSignedIn, setKeepSignedIn] = useState(false);
   const [error, setError] = useState('');
   const [helperMsg, setHelperMsg] = useState('');
 
@@ -24,11 +25,15 @@ export function Login({ onSuccess, onGoHome }: LoginProps) {
     try {
       const result = await apiRequest<LoginResponse>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ username: username.trim(), password }),
+        body: JSON.stringify({
+          username: username.trim(),
+          password,
+          keepSignedIn,
+        }),
       });
-      saveLogin(result);
+      saveLogin(result, keepSignedIn);
       setPassword('');
-      onSuccess?.(result.staff.role);
+      onSuccess?.(result.user.role);
     } catch (error) {
       setError(errorMessage(error));
     } finally {
@@ -105,7 +110,15 @@ export function Login({ onSuccess, onGoHome }: LoginProps) {
           </div>
 
           <div className="login-options">
-            <span>Phiên đăng nhập được bảo vệ theo vai trò.</span>
+            <label className="login-checkbox">
+              <input
+                type="checkbox"
+                checked={keepSignedIn}
+                onChange={(event) => setKeepSignedIn(event.target.checked)}
+                disabled={busy}
+              />
+              Duy trì đăng nhập 7 ngày
+            </label>
             <button
               type="button"
               className="login-link"

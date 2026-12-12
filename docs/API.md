@@ -10,10 +10,11 @@ Biên nhận duyệt theo mã yêu cầu là nguồn khôi phục duy nhất. Du
 
 | Method | Đường dẫn dưới `/api` | Quyền / hành vi |
 | --- | --- | --- |
-| POST | `/auth/login` | `{ username, password }` → `{ token, staff }`; giới hạn 10 lần/phút/IP |
-| GET | `/auth/me` | Nhân viên đang có phiên hợp lệ |
+| POST | `/auth/login` | `{ username, password, keepSignedIn? }` → `{ accessToken, expiresAt, user }`; phiên 12 giờ hoặc 7 ngày; giới hạn 10 lần/phút/IP |
+| GET | `/auth/me` | Nhân viên đang có phiên hợp lệ; trả `{ user }` |
 | POST | `/auth/logout` | Thu hồi phiên hiện tại; trả 204 |
 | GET | `/menu` | Công khai; gồm nhóm, mô tả, giá, trạng thái; ẩn `NGUNG_BAN` |
+| GET | `/tables` | Công khai; `{ items }` bàn ACTIVE cho lựa chọn bàn; không cấp quyền xem đơn |
 | GET | `/tables/:qrCode/access` | Bàn/lượt; chỉ trả đơn khi token thuộc lượt mở |
 | POST | `/orders` | `{ qrCode, items: [{ menuItemId, quantity, expectedPriceVnd?, note? }] }` → `PENDING` (202) hoặc `DIRECT_ORDER` (201) |
 | GET | `/order-requests/:id` | Chủ yêu cầu; `PENDING` hoặc `APPROVED` kèm sessionToken, khôi phục sau mất kết nối |
@@ -25,10 +26,10 @@ Biên nhận duyệt theo mã yêu cầu là nguồn khôi phục duy nhất. Du
 | PATCH | `/order-items/:id/status` | BARISTA; `{ status: 'PREPARING' | 'READY' }` |
 | POST | `/order-items/:id/unavailable` | BARISTA; `{ reason }` bắt buộc |
 | POST | `/order-items/:id/served` | SERVER; chỉ chuyển READY → SERVED |
-| POST | `/sessions/:id/close-empty` | SERVER; lượt rỗng/toàn món hủy, không còn yêu cầu chờ |
-| GET | `/service/pos/overview` | SERVER; `{ tables, pendingRequests, openOrders }` |
+| POST | `/sessions/:id/close-empty` | SERVER; lượt rỗng/toàn món hủy hoặc báo hết, không còn yêu cầu chờ |
+| GET | `/service/pos/overview` | SERVER; `{ tables, pendingRequests, openOrders, shiftPaidVnd, shiftStartedAt }`; tổng thu nhân viên từ đầu phiên đăng nhập |
 | GET | `/service/kds/queue` | BARISTA; `{ queue, ready }`, không có yêu cầu chưa duyệt |
-| POST | `/invoices` | SERVER; `{ orderId, paymentMethod: 'CASH' | 'BANK_TRANSFER', allocations?: [{ orderItemId, quantity }] }` |
+| POST | `/invoices` | SERVER; `{ orderId, paymentMethod: 'CASH' | 'BANK_TRANSFER' }`; thu toàn bộ món hợp lệ đã SERVED, trả hóa đơn và snapshot `receipt`; không tách hóa đơn |
 | GET | `/orders/:id/invoices` | SERVER hoặc MANAGER |
 | GET | `/admin/categories` | MANAGER; danh sách nhóm món |
 | GET/POST | `/admin/menu-items` | MANAGER; xem/thêm món |
@@ -38,9 +39,12 @@ Biên nhận duyệt theo mã yêu cầu là nguồn khôi phục duy nhất. Du
 | GET/POST | `/admin/accounts` | MANAGER; xem/cấp tài khoản, không trả passwordHash |
 | PATCH | `/admin/accounts/:id` | MANAGER; sửa tài khoản, đổi mật khẩu/vai trò/khóa sẽ thu hồi phiên |
 | GET | `/reports/orders?from=&to=&tableId=&status=` | MANAGER; ngày `YYYY-MM-DD`, lọc theo ngày tạo đơn |
-| GET | `/reports/revenue?from=&to=` | MANAGER; tổng tiền hóa đơn đã thu, giao dịch và đơn trả hết, theo UTC+7 |
+| GET | `/reports/orders/:orderId` | MANAGER; chi tiết bàn, dòng món, thu ngân, phương thức và hóa đơn |
+| GET | `/reports/revenue?from=&to=` | MANAGER; tổng tiền hóa đơn đã thu, giao dịch, đơn trả hết và `orders` đối soát khoản thu trong kỳ, theo UTC+7 |
 
-Payload thêm món quản trị: `{ code, name, description?, priceVnd, categoryId, status }`, trạng thái `CON_MON | TAM_HET | NGUNG_BAN`. Payload bàn: `{ code, name, area, qrCode, operationalStatus: 'ACTIVE' | 'INACTIVE' }`. Payload tài khoản: `{ username, fullName, role, isActive, password }`; password ít nhất 8 ký tự, bắt buộc khi tạo và tùy chọn khi sửa. PATCH cho phép chỉ gửi các trường cần đổi.
+Payload thêm món quản trị: `{ code?, name, description?, priceVnd, categoryId, status? }`, trạng thái `CON_MON | TAM_HET | NGUNG_BAN`, mặc định CON_MON. Payload bàn: `{ code, name, area, qrCode, operationalStatus: 'ACTIVE' | 'INACTIVE' }`. Payload tài khoản: `{ username, fullName, role, isActive?, password }`; password ít nhất 8 ký tự, bắt buộc khi tạo. PATCH nhận `resetPassword` để đổi mật khẩu. Danh sách quản trị bổ sung `hasTransactions` cho món và `hasOpenSession` cho bàn.
+
+Quy tắc mới và cách chuyển đổi dữ liệu cũ: [Backend handoff](BACKEND-HANDOFF.md). `UNAVAILABLE` và `CANCELLED` đều không tính tiền. Mọi món hợp lệ phải giao xong trước khi thu và đóng lượt. Snapshot phiếu mới được lưu nguyên vẹn trong `Invoice.receipt`; không tự tính thêm thuế. Alias auth cũ vẫn được trả để tương thích client trước đợt handoff.
 
 Socket.IO nhận `{ token }` trong handshake nhân viên. Client emit `room:join` với một trong các payload dưới và kiểm tra ack `{ ok, room?, error? }`:
 

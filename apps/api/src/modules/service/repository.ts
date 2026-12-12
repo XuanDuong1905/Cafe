@@ -1,3 +1,5 @@
+import { computeOrderTotals } from '../../shared/order-totals.js';
+export { computeOrderTotals } from '../../shared/order-totals.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import type {
@@ -227,26 +229,6 @@ const FALLBACK_MENU_ITEMS: MenuItemRecord[] = [
     available: true,
   },
 ];
-
-export function computeOrderTotals(items: OrderItemDto[]): {
-  totalVnd: number;
-  paidVnd: number;
-  remainingVnd: number;
-} {
-  let totalVnd = 0;
-  let paidVnd = 0;
-  for (const item of items) {
-    if (item.status !== 'CANCELLED') {
-      totalVnd += item.quantity * item.unitPriceVnd;
-    }
-    paidVnd += item.paidQuantity * item.unitPriceVnd;
-  }
-  return {
-    totalVnd,
-    paidVnd,
-    remainingVnd: Math.max(0, totalVnd - paidVnd),
-  };
-}
 
 function buildOrderDto(
   state: InternalState,

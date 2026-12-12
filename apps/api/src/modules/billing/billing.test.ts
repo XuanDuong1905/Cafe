@@ -124,32 +124,50 @@ function createBillingFixture(items: OrderItemDto[]) {
 }
 
 describe('BillingService & Router (TV2)', () => {
-  process.env.ALLOW_DEV_STAFF_HEADERS = 'true';
-  it('rejects a partial invoice key reused without allocations after the order is fully paid', async () => {
+  it('blocks new collection on a legacy partially paid order without rewriting its payments', async () => {
     const { service, serverStaff, repository } = createBillingFixture([
-      makeOrderItem({ id: 'item-coffee' }),
+      makeOrderItem({ id: 'legacy', quantity: 2, paidQuantity: 1 }),
     ]);
-    const body = {
-      orderId: 'ord-1',
-      paymentMethod: 'CASH' as const,
-      allocations: [{ orderItemId: 'item-coffee', quantity: 1 }],
-    };
-    const first = await service.createInvoice(body, serverStaff, 'first');
-    await service.createInvoice(body, serverStaff, 'final');
     await assert.rejects(
       () =>
         service.createInvoice(
           { orderId: 'ord-1', paymentMethod: 'CASH' },
           serverStaff,
-          'first',
         ),
-      (error) =>
-        error instanceof ServiceError && error.code === 'IDEMPOTENCY_CONFLICT',
+      (error) => error instanceof ServiceError && error.statusCode === 409,
     );
-    const replay = await service.createInvoice(body, serverStaff, 'first');
-    assert.equal(replay.invoice.id, first.invoice.id);
-    assert.equal('requestFingerprint' in replay.invoice, false);
-    assert.equal((await repository.listInvoicesByOrderId('ord-1')).length, 2);
+    assert.equal((await repository.findOrderById('ord-1'))?.paidVnd, 30000);
+    assert.equal((await repository.listInvoicesByOrderId('ord-1')).length, 0);
+  });
+  process.env.ALLOW_DEV_STAFF_HEADERS = 'true';
+  it('rejects partial allocations without collecting money, and replays full payment', async () => {
+    const { service, repository, serverStaff } = createBillingFixture([
+      makeOrderItem({ id: 'item-coffee', quantity: 2 }),
+    ]);
+    await assert.rejects(
+      () =>
+        service.createInvoice(
+          {
+            orderId: 'ord-1',
+            paymentMethod: 'CASH',
+            allocations: [{ orderItemId: 'item-coffee', quantity: 1 }],
+          },
+          serverStaff,
+          'partial',
+        ),
+      (error) => error instanceof ServiceError && error.statusCode === 400,
+    );
+    assert.equal((await repository.listInvoicesByOrderId('ord-1')).length, 0);
+    const body = { orderId: 'ord-1', paymentMethod: 'CASH' as const };
+    const paid = await service.createInvoice(body, serverStaff, 'full');
+    const retry = await service.createInvoice(
+      body,
+      { ...serverStaff, fullName: 'Changed name' },
+      'full',
+    );
+    assert.equal(retry.invoice.id, paid.invoice.id);
+    assert.deepEqual(retry.receipt, paid.receipt);
+    assert.equal((await repository.listInvoicesByOrderId('ord-1')).length, 1);
   });
 
   it('matches normalized explicit allocations regardless of list order and replays implicit full payment', async () => {
@@ -216,241 +234,106 @@ describe('BillingService & Router (TV2)', () => {
     assert.equal((await repository.listInvoicesByOrderId('ord-1')).length, 1);
   });
 
-  it('TC-18: splits 1 cup out of a 2-cup SERVED line while keeping session OPEN, then closes on final payment', async () => {
-    const { repository, service, events, serverStaff } = createBillingFixture([
+  it('collects the entire served order once, snapshots its receipt, and closes access', async () => {
+    const { service, repository, serverStaff, events } = createBillingFixture([
+      makeOrderItem({ id: 'coffee', quantity: 2, unitPriceVnd: 30000 }),
+      makeOrderItem({ id: 'tea', quantity: 1, unitPriceVnd: 35000 }),
       makeOrderItem({
-        id: 'item-coffee',
-        name: 'Cà phê sữa',
-        quantity: 2,
-        unitPriceVnd: 30000,
-        status: 'SERVED',
-      }),
-      makeOrderItem({
-        id: 'item-tea',
-        menuItemId: 'menu-tea',
-        name: 'Trà đào',
+        id: 'out',
         quantity: 1,
-        unitPriceVnd: 35000,
-        status: 'SERVED',
-      }),
-    ]);
-
-    const first = await service.createInvoice(
-      {
-        orderId: 'ord-1',
-        paymentMethod: 'CASH',
-        allocations: [{ orderItemId: 'item-coffee', quantity: 1 }],
-      },
-      serverStaff,
-      'pay-split-1',
-    );
-
-    assert.equal(first.invoice.totalVnd, 30000);
-    assert.equal(first.closedSession, false);
-    assert.equal(first.session.status, 'OPEN');
-    assert.equal(first.order.status, 'OPEN');
-    assert.equal(first.order.paidVnd, 30000);
-    assert.equal(first.order.remainingVnd, 65000);
-    assert.equal(first.table.status, 'OCCUPIED');
-    assert.equal(repository.isSessionAccessRevoked('sess-1'), false);
-    assert.equal(events.filter((e) => e.type === 'session:closed').length, 0);
-
-    await assert.rejects(
-      () =>
-        service.createInvoice(
-          {
-            orderId: 'ord-1',
-            paymentMethod: 'CASH',
-            allocations: [{ orderItemId: 'item-coffee', quantity: 2 }],
-          },
-          serverStaff,
-          'pay-over-alloc',
-        ),
-      (err: unknown) =>
-        err instanceof ServiceError && err.code === 'VALIDATION_ERROR',
-    );
-
-    const final = await service.createInvoice(
-      {
-        orderId: 'ord-1',
-        paymentMethod: 'BANK_TRANSFER',
-      },
-      serverStaff,
-      'pay-final-2',
-    );
-
-    assert.equal(final.invoice.totalVnd, 65000);
-    assert.equal(final.closedSession, true);
-    assert.equal(final.order.status, 'PAID');
-    assert.equal(final.order.paidVnd, 95000);
-    assert.equal(final.order.remainingVnd, 0);
-    assert.equal(final.session.status, 'CLOSED');
-    assert.equal(final.session.closeReason, 'PAID_IN_FULL');
-    assert.equal(final.table.status, 'EMPTY');
-    assert.equal(repository.isSessionAccessRevoked('sess-1'), true);
-    assert.equal(events.filter((e) => e.type === 'session:closed').length, 1);
-
-    const list = await service.listOrderInvoices('ord-1');
-    assert.equal(list.invoices.length, 2);
-    assert.equal(list.paidVnd, 95000);
-    assert.equal(list.remainingVnd, 0);
-  });
-
-  it('TC-10 / TC-17: replays identical Idempotency-Key without double-charging and rejects mismatched payload', async () => {
-    const { service, events, serverStaff } = createBillingFixture([
-      makeOrderItem({
-        id: 'item-coffee',
-        quantity: 2,
-        unitPriceVnd: 30000,
-        status: 'SERVED',
-      }),
-    ]);
-
-    const first = await service.createInvoice(
-      {
-        orderId: 'ord-1',
-        paymentMethod: 'CASH',
-        allocations: [{ orderItemId: 'item-coffee', quantity: 1 }],
-      },
-      serverStaff,
-      'idem-same-key',
-    );
-
-    const replay = await service.createInvoice(
-      {
-        orderId: 'ord-1',
-        paymentMethod: 'CASH',
-        allocations: [{ orderItemId: 'item-coffee', quantity: 1 }],
-      },
-      serverStaff,
-      'idem-same-key',
-    );
-
-    assert.equal(replay.invoice.id, first.invoice.id);
-    assert.equal(replay.order.paidVnd, 30000);
-    assert.equal(replay.order.remainingVnd, 30000);
-    assert.equal(events.length, 1);
-
-    await assert.rejects(
-      () =>
-        service.createInvoice(
-          {
-            orderId: 'ord-1',
-            paymentMethod: 'BANK_TRANSFER',
-            allocations: [{ orderItemId: 'item-coffee', quantity: 1 }],
-          },
-          serverStaff,
-          'idem-same-key',
-        ),
-      (err: unknown) =>
-        err instanceof ServiceError &&
-        err.statusCode === 409 &&
-        err.code === 'IDEMPOTENCY_CONFLICT',
-    );
-
-    await assert.rejects(
-      () =>
-        service.createInvoice(
-          {
-            orderId: 'ord-1',
-            paymentMethod: 'CASH',
-          },
-          serverStaff,
-          'idem-same-key',
-        ),
-      (err: unknown) =>
-        err instanceof ServiceError &&
-        err.statusCode === 409 &&
-        err.code === 'IDEMPOTENCY_CONFLICT',
-    );
-
-    const [concurrentA, concurrentB] = await Promise.all([
-      service.createInvoice(
-        { orderId: 'ord-1', paymentMethod: 'CASH' },
-        serverStaff,
-        'idem-full-concurrent',
-      ),
-      service.createInvoice(
-        { orderId: 'ord-1', paymentMethod: 'CASH' },
-        serverStaff,
-        'idem-full-concurrent',
-      ),
-    ]);
-    assert.equal(concurrentA.invoice.id, concurrentB.invoice.id);
-    assert.equal(concurrentA.closedSession, true);
-    assert.equal(concurrentB.closedSession, true);
-  });
-
-  it('blocks billing for unserved items (CONFIRMED/PREPARING/READY) and unresolved UNAVAILABLE items', async () => {
-    const { service, serverStaff } = createBillingFixture([
-      makeOrderItem({
-        id: 'item-served',
-        quantity: 1,
-        unitPriceVnd: 30000,
-        status: 'SERVED',
-      }),
-      makeOrderItem({
-        id: 'item-preparing',
-        quantity: 1,
-        unitPriceVnd: 35000,
-        status: 'PREPARING',
-      }),
-    ]);
-
-    await assert.rejects(
-      () =>
-        service.createInvoice(
-          {
-            orderId: 'ord-1',
-            paymentMethod: 'CASH',
-            allocations: [{ orderItemId: 'item-preparing', quantity: 1 }],
-          },
-          serverStaff,
-        ),
-      (err: unknown) =>
-        err instanceof ServiceError && err.code === 'INVALID_STATE_TRANSITION',
-    );
-
-    const partial = await service.createInvoice(
-      {
-        orderId: 'ord-1',
-        paymentMethod: 'CASH',
-        allocations: [{ orderItemId: 'item-served', quantity: 1 }],
-      },
-      serverStaff,
-    );
-    assert.equal(partial.closedSession, false);
-    assert.equal(partial.session.status, 'OPEN');
-
-    const unavailableFixture = createBillingFixture([
-      makeOrderItem({
-        id: 'item-served',
-        quantity: 1,
-        unitPriceVnd: 30000,
-        status: 'SERVED',
-      }),
-      makeOrderItem({
-        id: 'item-unavail',
-        quantity: 1,
-        unitPriceVnd: 35000,
+        unitPriceVnd: 10000,
         status: 'UNAVAILABLE',
-        unavailableReason: 'Hết nguyên liệu',
+      }),
+      makeOrderItem({
+        id: 'cancelled',
+        quantity: 1,
+        unitPriceVnd: 10000,
+        status: 'CANCELLED',
       }),
     ]);
-
+    const paid = await service.createInvoice(
+      { orderId: 'ord-1', paymentMethod: 'BANK_TRANSFER' },
+      { ...serverStaff, fullName: 'Cashier' },
+      'full',
+    );
+    assert.equal(paid.invoice.totalVnd, 95000);
+    assert.equal(paid.order.totalVnd, 95000);
+    assert.equal(paid.order.remainingVnd, 0);
+    assert.equal(paid.order.status, 'PAID');
+    assert.equal(paid.session.status, 'CLOSED');
+    assert.equal(paid.table.status, 'EMPTY');
+    assert.equal(paid.closedSession, true);
+    assert.equal(paid.receipt.cashierName, 'Cashier');
+    assert.equal(paid.receipt.lines.length, 2);
+    assert.equal(paid.receipt.taxVnd, 0);
+    assert.equal(paid.receipt.totalVnd, paid.invoice.totalVnd);
+    assert.equal(repository.isSessionAccessRevoked('sess-1'), true);
+    assert.equal(
+      events.filter((event) => event.type === 'session:closed').length,
+      1,
+    );
     await assert.rejects(
       () =>
-        unavailableFixture.service.createInvoice(
-          {
-            orderId: 'ord-1',
-            paymentMethod: 'CASH',
-            allocations: [{ orderItemId: 'item-served', quantity: 1 }],
-          },
+        service.createInvoice(
+          { orderId: 'ord-1', paymentMethod: 'CASH' },
+          serverStaff,
+          'another',
+        ),
+      (error) => error instanceof ServiceError && error.statusCode === 409,
+    );
+    assert.equal((await service.listOrderInvoices('ord-1')).invoices.length, 1);
+  });
+
+  it('rejects an idempotency key reused with a different payment or allocation payload', async () => {
+    const { service, serverStaff } = createBillingFixture([
+      makeOrderItem({ id: 'coffee', quantity: 2 }),
+    ]);
+    const body = { orderId: 'ord-1', paymentMethod: 'CASH' as const };
+    await service.createInvoice(body, serverStaff, 'key');
+    for (const changed of [
+      { ...body, paymentMethod: 'BANK_TRANSFER' as const },
+      { ...body, allocations: [{ orderItemId: 'coffee', quantity: 1 }] },
+    ]) {
+      await assert.rejects(
+        () => service.createInvoice(changed, serverStaff, 'key'),
+        (error) =>
+          error instanceof ServiceError &&
+          error.code === 'IDEMPOTENCY_CONFLICT',
+      );
+    }
+  });
+
+  it('blocks all payment while a valid item is unserved, and rejects an all-excluded order', async () => {
+    for (const status of ['CONFIRMED', 'PREPARING', 'READY'] as const) {
+      const { service, repository, serverStaff } = createBillingFixture([
+        makeOrderItem({ id: 'ready', status: 'SERVED' }),
+        makeOrderItem({ id: 'wait', status }),
+      ]);
+      await assert.rejects(
+        () =>
+          service.createInvoice(
+            {
+              orderId: 'ord-1',
+              paymentMethod: 'CASH',
+              allocations: [{ orderItemId: 'ready', quantity: 1 }],
+            },
+            serverStaff,
+          ),
+        (error) => error instanceof ServiceError && error.statusCode === 409,
+      );
+      assert.equal((await repository.listInvoicesByOrderId('ord-1')).length, 0);
+    }
+    const { service, serverStaff } = createBillingFixture([
+      makeOrderItem({ id: 'out', status: 'UNAVAILABLE' }),
+      makeOrderItem({ id: 'cancel', status: 'CANCELLED' }),
+    ]);
+    await assert.rejects(
+      () =>
+        service.createInvoice(
+          { orderId: 'ord-1', paymentMethod: 'CASH' },
           serverStaff,
         ),
-      (err: unknown) =>
-        err instanceof ServiceError &&
-        err.code === 'UNRESOLVED_UNAVAILABLE_ITEMS',
+      (error) => error instanceof ServiceError && error.statusCode === 400,
     );
   });
 

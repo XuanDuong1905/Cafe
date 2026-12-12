@@ -35,7 +35,12 @@ function asyncHandler(
   };
 }
 
-export function createServiceRouter(service: ServiceFlow): Router {
+export function createServiceRouter(
+  service: ServiceFlow,
+  shiftSummary?: (
+    staff: NonNullable<ServiceRequest['staffUser']>,
+  ) => Promise<{ shiftPaidVnd: number; shiftStartedAt?: string }>,
+): Router {
   const router = Router();
   router.use(attachServiceContext());
   router.use((req, _res, next) => {
@@ -254,7 +259,10 @@ export function createServiceRouter(service: ServiceFlow): Router {
     requireStaffRole('SERVER'),
     asyncHandler(async (req, res) => {
       const result = await service.getPosOverview(req.staffUser!);
-      res.json(result);
+      res.json({
+        ...result,
+        ...(shiftSummary ? await shiftSummary(req.staffUser!) : {}),
+      });
     }),
   );
 

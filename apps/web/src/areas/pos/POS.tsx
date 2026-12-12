@@ -17,7 +17,6 @@ export function POS() {
     void resource.reload();
   });
   const [selected, setSelected] = useState('');
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [method, setMethod] = useState<PaymentMethod>('CASH');
   const [invoices, setInvoices] = useState<OrderInvoicesResponse | null>(null);
   const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'READY'>('ALL');
@@ -74,7 +73,11 @@ export function POS() {
           {action.message}
         </p>
       )}
-      <div className="stats-row cols-3">
+      <div className="stats-row">
+        <div className="stat-card">
+          <span>Đã thu trong ca đăng nhập</span>
+          <b>{money(data?.shiftPaidVnd ?? 0)}</b>
+        </div>
         <div className="stat-card">
           <span>Chờ duyệt</span>
           <b>{data?.pendingRequests.length || 0}</b>
@@ -147,7 +150,6 @@ export function POS() {
                   key={item.id}
                   onClick={() => {
                     setSelected(item.id);
-                    setQuantities({});
                     setInvoices(null);
                   }}
                 >
@@ -186,31 +188,6 @@ export function POS() {
                         Xác nhận giao
                       </button>
                     )}
-                    {item.status === 'SERVED' &&
-                      item.paidQuantity < item.quantity && (
-                        <label>
-                          Thu số lượng
-                          <input
-                            aria-label={`Thu số lượng ${item.name}`}
-                            type="number"
-                            min={0}
-                            max={item.quantity - item.paidQuantity}
-                            value={quantities[item.id] || 0}
-                            onChange={(event) =>
-                              setQuantities((old) => ({
-                                ...old,
-                                [item.id]: Math.min(
-                                  item.quantity - item.paidQuantity,
-                                  Math.max(
-                                    0,
-                                    Math.floor(Number(event.target.value)),
-                                  ),
-                                ),
-                              }))
-                            }
-                          />
-                        </label>
-                      )}
                   </div>
                 </div>
               ))}
@@ -235,11 +212,13 @@ export function POS() {
                   className="primary-button pos-btn primary"
                   disabled={
                     action.busy ||
-                    order.items.some((item) => item.status === 'UNAVAILABLE') ||
-                    !order.items.some(
+                    order.paidVnd > 0 ||
+                    order.totalVnd <= 0 ||
+                    order.items.some(
                       (item) =>
-                        item.status === 'SERVED' &&
-                        (quantities[item.id] || 0) > 0,
+                        !['CANCELLED', 'UNAVAILABLE', 'SERVED'].includes(
+                          item.status,
+                        ),
                     )
                   }
                   onClick={() =>
@@ -251,16 +230,6 @@ export function POS() {
                           body: JSON.stringify({
                             orderId: order.id,
                             paymentMethod: method,
-                            allocations: order.items
-                              .filter(
-                                (item) =>
-                                  item.status === 'SERVED' &&
-                                  (quantities[item.id] || 0) > 0,
-                              )
-                              .map((item) => ({
-                                orderItemId: item.id,
-                                quantity: quantities[item.id],
-                              })),
                           }),
                         },
                       );
@@ -271,22 +240,24 @@ export function POS() {
                         remainingVnd: result.order.remainingVnd,
                         invoices: [result.invoice],
                       });
-                      setQuantities({});
                     }, 'Đã ghi nhận thanh toán.')
                   }
                 >
-                  Thu phần đã chọn
+                  Thanh toán toàn bộ
                 </button>
                 <button
                   disabled={
                     action.busy ||
-                    order.items.some((item) => item.status !== 'CANCELLED')
+                    order.items.some(
+                      (item) =>
+                        !['CANCELLED', 'UNAVAILABLE'].includes(item.status),
+                    )
                   }
                   onClick={() =>
                     void mutate(`/api/sessions/${order.sessionId}/close-empty`)
                   }
                 >
-                  Đóng lượt rỗng / toàn món hủy
+                  Đóng lượt không có món tính tiền
                 </button>
                 <button
                   disabled={action.busy}
@@ -325,7 +296,13 @@ export function POS() {
           )}
           {invoices.invoices.map((invoice) => (
             <article key={invoice.id}>
-              <h3>G18. CAFÉ · {invoice.id}</h3>
+              <h3>G18. CAFÉ · {invoice.receipt?.txCode ?? invoice.id}</h3>
+              {invoice.receipt && (
+                <p>
+                  {invoice.receipt.tableName} · Thu ngân:{' '}
+                  {invoice.receipt.cashierName}
+                </p>
+              )}
               <p>
                 Đơn {invoices.orderId} ·{' '}
                 {new Date(invoice.paidAt).toLocaleString('vi-VN')} ·{' '}
@@ -349,7 +326,9 @@ export function POS() {
                   ))}
                 </tbody>
               </table>
-              <strong>Đã thu: {money(invoice.totalVnd)}</strong>
+              <strong>
+                Đã thu: {money(invoice.receipt?.totalVnd ?? invoice.totalVnd)}
+              </strong>
             </article>
           ))}
         </section>

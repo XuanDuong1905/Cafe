@@ -88,6 +88,19 @@ function createFixture(options?: {
 }
 
 describe('ServiceFlow acceptance criteria (TV1)', () => {
+  it('excludes unavailable items immediately and closes an all-unavailable session without collecting money', async () => {
+    const { service, serverStaff, baristaStaff } = createFixture();
+    const created = await service.createOrder({ qrCode: 'QR-B01', items: [{ menuItemId: 'coffee', quantity: 2 }] });
+    assert.equal(created.payload.mode, 'PENDING');
+    if (created.payload.mode !== 'PENDING') return;
+    const approved = await service.approvePendingRequest(created.payload.request.id, serverStaff);
+    const unavailable = await service.markItemUnavailable(approved.order.items[0].id, 'Hết nguyên liệu', baristaStaff);
+    assert.equal(unavailable.order.totalVnd, 0);
+    const closed = await service.closeEmptySession(approved.session.id, serverStaff);
+    assert.equal(closed.session.status, 'CLOSED');
+    assert.equal(closed.order?.status, 'CANCELLED');
+    assert.equal(closed.table.status, 'EMPTY');
+  });
   it('recovers pending cleanup and notifications after a Redis failure following database commit', async (t) => {
     const { service, repository, pendingStore, events, serverStaff } =
       createFixture();

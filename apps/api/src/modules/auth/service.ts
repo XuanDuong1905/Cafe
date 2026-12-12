@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import type { PrismaClient } from '@prisma/client';
-import type { StaffDto } from '@cafe/contracts';
+import type { StaffDto, StaffUserDto } from '@cafe/contracts';
 import type { RequestHandler } from 'express';
 import type { ServiceRequest } from '../service/auth.js';
 import { ServiceError } from '../service/errors.js';
@@ -30,15 +30,16 @@ export class AuthService {
       );
     this.secret = secret || randomBytes(32).toString('hex');
   }
-  private dto(row: StaffDto): StaffDto {
+  private dto(row: StaffDto): StaffUserDto {
     return {
       id: row.id,
       username: row.username,
       fullName: row.fullName,
       role: row.role,
+      isActive: row.isActive ?? true,
     };
   }
-  async login(username: string, password: string) {
+  async login(username: string, password: string, keepSignedIn = false) {
     const staff = await this.prisma.staffAccount.findUnique({
       where: { username },
     });
@@ -47,24 +48,33 @@ export class AuthService {
       password,
       staff?.passwordHash ?? `scrypt$dummy$${'0'.repeat(64)}`,
     );
-    if (!staff || !valid || !staff.isActive)
+    if (!staff || !valid)
       throw new ServiceError(
         401,
         'UNAUTHORIZED',
         'Tên đăng nhập hoặc mật khẩu không đúng, hoặc tài khoản đã khóa.',
       );
+    if (!staff.isActive)
+      throw new ServiceError(403, 'FORBIDDEN', 'Tài khoản đã bị khóa.');
+    const lifetime = keepSignedIn ? 7 * 24 * 3600 : 12 * 3600;
+    const expiresAt = new Date(Date.now() + lifetime * 1000);
     const session = await this.prisma.staffSession.create({
       data: {
         staffId: staff.id,
-        expiresAt: new Date(Date.now() + 8 * 3600_000),
+        expiresAt,
       },
     });
     const token = jwt.sign(
-      { sessionId: session.id, role: staff.role },
+      {
+        sessionId: session.id,
+        sid: session.id,
+        role: staff.role,
+        fullName: staff.fullName,
+      },
       this.secret,
       {
         subject: staff.id,
-        expiresIn: '8h',
+        expiresIn: lifetime,
         algorithm: 'HS256',
         issuer: 'g18-coffee',
         audience: 'g18-staff',
@@ -74,7 +84,13 @@ export class AuthService {
       where: { id: session.id },
       data: { tokenHash: createHash('sha256').update(token).digest('hex') },
     });
-    return { token, staff: this.dto(staff) };
+    return {
+      accessToken: token,
+      expiresAt: expiresAt.toISOString(),
+      user: this.dto(staff),
+      token,
+      staff: this.dto(staff),
+    };
   }
   async authenticate(token: string) {
     let payload: string | jwt.JwtPayload;
@@ -108,6 +124,7 @@ export class AuthService {
       id: session.staffId,
       role: session.staff.role,
       sessionId: session.id,
+      fullName: session.staff.fullName,
     };
   }
   middleware(): RequestHandler {

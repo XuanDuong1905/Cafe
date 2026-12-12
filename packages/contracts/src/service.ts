@@ -30,6 +30,8 @@ export type OrderItemAuditAction =
   | 'MARK_SERVED';
 
 export type ApiErrorCode =
+  | 'MENU_ITEM_HAS_TRANSACTIONS'
+  | 'TABLE_HAS_OPEN_SESSION'
   | 'NOT_FOUND'
   | 'INTERNAL_ERROR'
   | 'VALIDATION_ERROR'
@@ -59,6 +61,8 @@ export interface HealthResponse {
 }
 
 export interface MenuItem {
+  categoryName?: string;
+  hasTransactions?: boolean;
   id: string;
   name: string;
   priceVnd: number;
@@ -81,6 +85,7 @@ export interface ApiError {
 }
 
 export interface TableDto {
+  hasOpenSession?: boolean;
   area?: string;
   id: string;
   code: string;
@@ -248,6 +253,8 @@ export interface CloseEmptySessionResponse {
 }
 
 export interface PosOverviewResponse {
+  shiftPaidVnd: number;
+  shiftStartedAt?: string;
   tables: TableDto[];
   pendingRequests: PendingOrderRequestDto[];
   openOrders: OrderDto[];

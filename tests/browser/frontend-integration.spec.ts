@@ -41,6 +41,67 @@ test('public menu uses real categories and search; ordering requires a table QR'
   await assertResponsive(page, 'menu');
 });
 
+test('table selection resolves a real table and still requires staff approval', async ({
+  page,
+}) => {
+  await page.goto('/menu');
+  await expect(
+    page.getByRole('combobox', { name: 'Chọn bàn', exact: true }),
+  ).toContainText('Bàn 01');
+  await page
+    .getByRole('combobox', { name: 'Chọn bàn', exact: true })
+    .selectOption('QR-B01');
+  await expect(page).toHaveURL(/qr=QR-B01/);
+  await page.getByRole('button', { name: 'Thêm Bạc xỉu', exact: true }).click();
+  await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Đang chờ nhân viên duyệt' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Hủy yêu cầu', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Đang chờ nhân viên duyệt' }),
+  ).toHaveCount(0);
+});
+
+test('remembered login survives a new tab and logout clears both tabs', async ({
+  context,
+  page,
+}) => {
+  await page.goto('/login');
+  await page.getByLabel('Tên đăng nhập', { exact: true }).fill('server');
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('Server@123');
+  await page
+    .getByRole('checkbox', { name: 'Duy trì đăng nhập 7 ngày' })
+    .check();
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Phục vụ · POS' }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      Boolean(localStorage.getItem('cafe:staff-token')),
+    ),
+  ).toBe(true);
+  expect(
+    await page.evaluate(() => sessionStorage.getItem('cafe:staff-token')),
+  ).toBeNull();
+  const next = await context.newPage();
+  await next.goto('/pos');
+  await expect(
+    next.getByRole('heading', { name: 'Phục vụ · POS' }),
+  ).toBeVisible();
+  await next.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await expect(
+    next.getByRole('heading', { name: 'Đăng nhập nhân viên' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Đăng nhập nhân viên' }),
+  ).toBeVisible();
+  expect(
+    await next.evaluate(() => localStorage.getItem('cafe:staff-token')),
+  ).toBeNull();
+});
+
 test('split cups retain separate notes and the cart survives a failed submission', async ({
   page,
 }) => {

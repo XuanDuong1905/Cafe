@@ -6,6 +6,7 @@ import type {
   MenuResponse,
   PendingOrderRequestDto,
   TableAccessResponse,
+  PublicTableDto,
 } from '@cafe/contracts';
 import { ApiFailure, apiRequest, errorMessage, money } from '../../lib/api';
 import { useRealtime } from '../../lib/socket';
@@ -53,6 +54,14 @@ export function Menu() {
     readCredentials(qr),
   );
   const [items, setItems] = useState<MenuItem[]>([]);
+  const [tables, setTables] = useState<PublicTableDto[]>([]);
+  useEffect(() => {
+    void apiRequest<{ items: PublicTableDto[] }>('/api/tables', {
+      customer: true,
+    })
+      .then((result) => setTables(result.items))
+      .catch((error) => setError(errorMessage(error)));
+  }, []);
   const [access, setAccess] = useState<TableAccessResponse | null>(null);
   const [pending, setPending] = useState<PendingOrderRequestDto | null>(null);
   const [error, setError] = useState('');
@@ -289,7 +298,26 @@ export function Menu() {
           <h1>Hôm nay bạn uống gì?</h1>
           <p>Chọn món, gửi yêu cầu và chờ nhân viên xác nhận.</p>
         </div>
-        {access && <div className="table-chip">{access.table.name}</div>}
+        <label className="table-choice">
+          Chọn bàn
+          <select
+            aria-label="Chọn bàn"
+            value={qr}
+            disabled={action.busy || pending !== null}
+            onChange={(event) =>
+              window.location.assign(
+                `/menu?qr=${encodeURIComponent(event.target.value)}`,
+              )
+            }
+          >
+            <option value="">Chọn bàn đang ngồi</option>
+            {tables.map((table) => (
+              <option key={table.id} value={table.qrCode}>
+                {table.name} — {table.area}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       {!qr && (
         <p className="notice">

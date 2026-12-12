@@ -8,25 +8,41 @@ export class ApiFailure extends Error {
     super(`${error.message} (${error.code})`);
   }
 }
-export const getToken = () => sessionStorage.getItem('cafe:staff-token') || '';
+const persistentStorage = () =>
+  typeof localStorage === 'undefined' ? undefined : localStorage;
+export const getToken = () =>
+  sessionStorage.getItem('cafe:staff-token') ||
+  persistentStorage()?.getItem('cafe:staff-token') ||
+  '';
 export function getStaff(): StaffDto | null {
   try {
     return JSON.parse(
-      sessionStorage.getItem('cafe:staff') || 'null',
+      sessionStorage.getItem('cafe:staff') ||
+        persistentStorage()?.getItem('cafe:staff') ||
+        'null',
     ) as StaffDto | null;
   } catch {
     return null;
   }
 }
-export function saveLogin(value: LoginResponse) {
-  sessionStorage.setItem('cafe:staff-token', value.token);
-  sessionStorage.setItem('cafe:staff', JSON.stringify(value.staff));
+export function saveLogin(value: LoginResponse, keepSignedIn = false) {
+  for (const storage of [sessionStorage, persistentStorage()]) {
+    storage?.removeItem('cafe:staff-token');
+    storage?.removeItem('cafe:staff');
+  }
+  const storage = keepSignedIn
+    ? (persistentStorage() ?? sessionStorage)
+    : sessionStorage;
+  storage.setItem('cafe:staff-token', value.accessToken);
+  storage.setItem('cafe:staff', JSON.stringify(value.user));
   window.dispatchEvent(new Event('cafe:auth'));
 }
 export function clearLogin() {
   clearCredentialIntents();
-  sessionStorage.removeItem('cafe:staff-token');
-  sessionStorage.removeItem('cafe:staff');
+  for (const storage of [sessionStorage, persistentStorage()]) {
+    storage?.removeItem('cafe:staff-token');
+    storage?.removeItem('cafe:staff');
+  }
   window.dispatchEvent(new Event('cafe:auth'));
 }
 

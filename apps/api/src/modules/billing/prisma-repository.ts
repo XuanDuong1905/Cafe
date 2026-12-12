@@ -6,6 +6,7 @@ import type {
   TableDto,
 } from '@cafe/contracts';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { buildReceipt } from './receipt.js';
 
 import { ServiceError } from '../service/errors.js';
 
@@ -117,7 +118,8 @@ export function mapTable(row: {
   };
 }
 
-function mapInvoice(row: {
+export function mapInvoice(row: {
+  receipt?: Prisma.JsonValue;
   id: string;
   orderId: string;
   paymentMethod: InvoiceDto['paymentMethod'];
@@ -136,6 +138,11 @@ function mapInvoice(row: {
   }>;
 }): InvoiceDto {
   return {
+    ...(row.receipt
+      ? {
+          receipt: row.receipt as unknown as NonNullable<InvoiceDto['receipt']>,
+        }
+      : {}),
     id: row.id,
     orderId: row.orderId,
     paymentMethod: row.paymentMethod,
@@ -247,7 +254,16 @@ export class PrismaBillingRepository implements BillingRepository {
                 },
               });
             }
-            return mapInvoice(created);
+            const receipt = buildReceipt(
+              mapInvoice(created),
+              input.tableName,
+              input.cashierName,
+            );
+            await prismaTx.invoice.update({
+              where: { id: created.id },
+              data: { receipt: JSON.parse(JSON.stringify(receipt)) },
+            });
+            return { ...mapInvoice(created), receipt };
           } catch (error) {
             const code =
               typeof error === 'object' && error !== null && 'code' in error

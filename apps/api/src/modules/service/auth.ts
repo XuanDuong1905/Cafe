@@ -7,6 +7,7 @@ export interface AuthenticatedStaff {
   id: string;
   role: StaffRole;
   sessionId?: string;
+  fullName?: string;
 }
 
 export type StaffUserContext = AuthenticatedStaff;

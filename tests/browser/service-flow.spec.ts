@@ -10,7 +10,7 @@ async function login(
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }
-test('real UI: customer request, approval, KDS, split invoices, manager report and QR download', async ({
+test('real UI: customer request, approval, KDS, full invoice, manager report and QR download', async ({
   browser,
   baseURL,
 }) => {
@@ -55,18 +55,9 @@ test('real UI: customer request, approval, KDS, split invoices, manager report a
     ).toBeVisible();
     await card.getByRole('button', { name: 'Pha xong' }).click();
     await pos.getByRole('button', { name: 'Xác nhận giao' }).click();
-    const quantity = pos.getByRole('spinbutton', {
-      name: 'Thu số lượng Bạc xỉu',
-    });
-    await quantity.fill('1');
-    await pos.getByRole('button', { name: 'Thu phần đã chọn' }).click();
-    await expect(pos.getByText('Đã trả 1/2', { exact: false })).toBeVisible();
-    await customer.reload();
-    await expect(
-      customer.getByRole('heading', { name: 'Đơn hàng của bạn · B03' }),
-    ).toBeVisible();
-    await quantity.fill('1');
-    await pos.getByRole('button', { name: 'Thu phần đã chọn' }).click();
+    await pos
+      .getByRole('button', { name: 'Thanh toán toàn bộ', exact: true })
+      .click();
     await expect(pos.getByText('Chưa có đơn đang phục vụ.')).toBeVisible();
     const receipt = pos.getByRole('region', { name: 'Hóa đơn đã thu' });
     await expect(receipt).toBeVisible();
@@ -76,10 +67,22 @@ test('real UI: customer request, approval, KDS, split invoices, manager report a
         .filter({ hasText: 'Bạc xỉu' })
         .getByRole('cell')
         .nth(1),
-    ).toHaveText('1');
+    ).toHaveText('2');
     await expect(
       receipt.getByRole('button', { name: 'In hóa đơn', exact: true }),
     ).toBeEnabled();
+    await pos.emulateMedia({ media: 'print' });
+    const receiptWidth = await receipt
+      .locator('article')
+      .evaluate((element) => element.getBoundingClientRect().width);
+    expect(Math.abs(receiptWidth - (72 * 96) / 25.4)).toBeLessThan(1);
+    await pos.pdf({
+      path: 'test-results/receipt-80mm.pdf',
+      width: '80mm',
+      preferCSSPageSize: true,
+      printBackground: true,
+    });
+    await pos.emulateMedia({ media: 'screen' });
     await expect(
       customer.getByText('Lượt phục vụ đã kết thúc.', { exact: false }),
     ).toBeVisible();
@@ -193,7 +196,7 @@ test('unavailable item reason reaches customer, cancellation unlocks empty-sessi
       customer.getByText('Đã hủy — Hết sữa tươi', { exact: true }),
     ).toBeVisible();
     await pos
-      .getByRole('button', { name: 'Đóng lượt rỗng / toàn món hủy' })
+      .getByRole('button', { name: 'Đóng lượt không có món tính tiền' })
       .click();
     await expect(pos.getByText('Chưa có đơn đang phục vụ.')).toBeVisible();
     await expect(

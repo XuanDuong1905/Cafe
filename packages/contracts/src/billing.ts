@@ -24,6 +24,7 @@ export interface InvoiceAllocationDto {
 }
 
 export interface InvoiceDto {
+  receipt?: InvoiceReceiptDto;
   id: string;
   orderId: string;
   paymentMethod: PaymentMethod;
@@ -35,11 +36,30 @@ export interface InvoiceDto {
 }
 
 export interface CreateInvoiceResponse {
+  receipt: InvoiceReceiptDto;
   invoice: InvoiceDto;
   order: OrderDto;
   session: ServiceSessionDto;
   table: TableDto;
   closedSession: boolean;
+}
+export interface InvoiceReceiptDto {
+  txCode: string;
+  orderId: string;
+  tableName: string;
+  printedAt: string;
+  cashierName: string;
+  paymentMethod: PaymentMethod;
+  statusLabel: 'Đã thanh toán đủ';
+  lines: Array<{
+    name: string;
+    quantity: number;
+    unitPriceVnd: number;
+    lineTotalVnd: number;
+  }>;
+  subtotalVnd: number;
+  taxVnd: number;
+  totalVnd: number;
 }
 
 export interface OrderInvoicesResponse {

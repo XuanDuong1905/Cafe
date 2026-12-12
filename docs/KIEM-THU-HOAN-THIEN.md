@@ -1,5 +1,13 @@
 # Kiểm tra hoàn thiện ứng dụng — 12/12/2026
 
+## Đợt backend handoff
+
+Quy tắc mới: một hóa đơn thu toàn bộ, mọi món tính tiền phải đã giao; `CANCELLED`/`UNAVAILABLE` không tính tiền. Kết quả các đợt bên dưới được giữ làm lịch sử, bao gồm các kịch bản thanh toán từng phần đã được thay thế. Xem [Backend handoff](BACKEND-HANDOFF.md) để biết API, migration và cách chuyển dữ liệu cũ.
+
+Bổ sung kiểm tra cờ quản trị, chọn bàn ACTIVE, login 12 giờ/7 ngày, đổi mật khẩu/khóa và thu hồi phiên, hai dòng cùng món khác ghi chú, loại món báo hết khỏi tổng, snapshot phiếu in khi đổi tên, chi tiết đơn và đối soát doanh thu. Các kiểm tra gửi trùng, thu đồng thời, rollback khi còn yêu cầu chờ, mất mạng và phân quyền được giữ lại theo nghiệp vụ mới.
+
+Kết quả: TypeScript toàn workspace và production build qua; 35/35 backend test + 6/6 API-client test; 6/6 integration test với PostgreSQL 16 và Redis thật; 10/10 Chromium test, gồm chọn bàn, ghi nhớ đăng nhập giữa các tab và xuất phiếu PDF 80mm (`test-results/receipt-80mm.pdf`). Migration thêm snapshot hóa đơn đã áp dụng vào database local `cafe_management` tại `localhost:5433`; kiểm tra sau migration không có đơn cũ đang mở đã thu một phần. Không seed lại database local.
+
 ## Bổ sung tích hợp giao diện G18
 
 Merge cập nhật `4e80da2` từ `origin/feat/tv2-db-billing-reports` vào `feat/complete-app-integration`. Ghép logo, bảng màu, biểu tượng, bố cục thực đơn/giỏ hàng, đăng nhập, POS, KDS và thanh điều hướng Admin với API, PostgreSQL và Socket.IO hiện có.

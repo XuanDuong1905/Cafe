@@ -1,4 +1,60 @@
 /* Layout adapters for the live API screens and the incoming G18 design. */
+.table-choice {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.table-choice select {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--navy);
+  padding: 10px;
+  max-width: 100%;
+}
+@media (max-width: 680px) {
+  .live-customer-top {
+    flex-wrap: wrap;
+  }
+}
+@media print {
+  html,
+  body {
+    min-width: 0 !important;
+    background: white !important;
+  }
+  .workspace,
+  .page-wrap,
+  .full-workspace,
+  .live-pos {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+  }
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+  .receipt-invoices article {
+    width: 72mm;
+    margin: 0 auto 8mm;
+    padding: 0;
+    border: 0;
+    font: 12px monospace;
+  }
+  .receipt-invoices .page-heading {
+    display: none;
+  }
+  .receipt-invoices table {
+    table-layout: fixed;
+    font-size: 10px;
+  }
+}
 .full-workspace {
   width: 100%;
   min-width: 0;

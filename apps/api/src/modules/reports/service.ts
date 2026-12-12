@@ -71,6 +71,16 @@ function enumerateDateKeys(fromUtc: Date, toExclusiveUtc: Date): string[] {
 
 export class ReportsService {
   constructor(private readonly repository: ReportsRepository) {}
+  async getOrderDetails(id: string) {
+    const order = await this.repository.getOrderDetails(id);
+    if (!order)
+      throw new ServiceError(
+        404,
+        'ORDER_NOT_FOUND',
+        'Không tìm thấy đơn hàng.',
+      );
+    return order;
+  }
 
   public async getOrdersReport(
     query: OrdersReportQuery,
@@ -150,9 +160,10 @@ export class ReportsService {
 
     const toExclusiveUtc = new Date(toStartUtc.getTime() + DAY_MS);
 
-    const [invoices, completedOrders] = await Promise.all([
+    const [invoices, completedOrders, orders] = await Promise.all([
       this.repository.listInvoicesPaidInRange(fromUtc, toExclusiveUtc),
       this.repository.listCompletedOrdersInRange(fromUtc, toExclusiveUtc),
+      this.repository.listRevenueOrders(fromUtc, toExclusiveUtc),
     ]);
 
     const dailyMap = new Map<string, RevenueDailyPointDto>();
@@ -188,6 +199,7 @@ export class ReportsService {
       from,
       to,
       timezone: '+07:00',
+      orders,
       totalRevenueVnd,
       paymentCount: invoices.length,
       completedOrderCount: completedOrders.length,

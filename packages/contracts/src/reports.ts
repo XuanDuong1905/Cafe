@@ -1,4 +1,11 @@
-import type { OrderStatus } from './index.js';
+import type {
+  OrderStatus,
+  OrderDto,
+  OrderItemDto,
+  TableDto,
+  PaymentMethod,
+  InvoiceDto,
+} from './index.js';
 
 export interface OrdersReportQuery {
   from?: string;
@@ -40,6 +47,7 @@ export interface RevenueDailyPointDto {
 }
 
 export interface RevenueReportResponse {
+  orders: RevenueOrderDto[];
   from: string;
   to: string;
   timezone: '+07:00';
@@ -47,4 +55,23 @@ export interface RevenueReportResponse {
   paymentCount: number;
   completedOrderCount: number;
   daily: RevenueDailyPointDto[];
+}
+export interface RevenueOrderDto {
+  id: string;
+  tableCode: string;
+  status: OrderStatus;
+  createdAt: string;
+  totalVnd: number;
+  paidVnd: number;
+  collectedVndInPeriod: number;
+  invoiceCount: number;
+}
+export interface OrderDetailResponse extends OrderDto {
+  code: string;
+  table: TableDto;
+  cashierName: string | null;
+  paymentMethod: PaymentMethod | null;
+  invoiceCount: number;
+  lines: OrderItemDto[];
+  invoices: InvoiceDto[];
 }

@@ -17,21 +17,24 @@ export function createAuthRouter(
     const entry = attempts.get(ip) ?? { count: 0, until: now + 60_000 };
     attempts.set(ip, entry);
     if (++entry.count > 10) {
-      res
-        .status(429)
-        .json({
-          code: 'RATE_LIMITED',
-          message: 'Vui lòng thử lại sau một phút.',
-        });
+      res.status(429).json({
+        code: 'RATE_LIMITED',
+        message: 'Vui lòng thử lại sau một phút.',
+      });
       return;
     }
     const body = z
       .object({
         username: z.string().trim().min(1).max(100),
         password: z.string().min(1).max(200),
+        keepSignedIn: z.boolean().optional(),
       })
       .parse(req.body);
-    const result = await auth.login(body.username, body.password);
+    const result = await auth.login(
+      body.username,
+      body.password,
+      body.keepSignedIn,
+    );
     attempts.delete(ip);
     res.json(result);
   });
@@ -39,7 +42,8 @@ export function createAuthRouter(
     '/auth/me',
     requireStaffRole('MANAGER', 'SERVER', 'BARISTA'),
     async (req, res) => {
-      res.json(await auth.me((req as ServiceRequest).staffUser!.id));
+      const user = await auth.me((req as ServiceRequest).staffUser!.id);
+      res.json({ ...user, user });
     },
   );
   router.post(

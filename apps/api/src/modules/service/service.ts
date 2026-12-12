@@ -1209,7 +1209,8 @@ export class ServiceFlow {
       let order = await tx.findOrderBySessionId(session.id);
       if (order) {
         const hasActiveOrBillableItems = order.items.some(
-          (item) => item.status !== 'CANCELLED',
+          (item) =>
+            item.status !== 'CANCELLED' && item.status !== 'UNAVAILABLE',
         );
         if (hasActiveOrBillableItems || order.paidVnd > 0) {
           throw new ServiceError(
@@ -1263,6 +1264,7 @@ export class ServiceFlow {
 
     return {
       tables,
+      shiftPaidVnd: 0,
       pendingRequests: pendingRecords.map((r) => r.request),
       openOrders,
     };

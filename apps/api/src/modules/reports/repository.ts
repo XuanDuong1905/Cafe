@@ -1,4 +1,9 @@
-import type { OrderReportRowDto, OrderStatus } from '@cafe/contracts';
+import type {
+  OrderReportRowDto,
+  OrderStatus,
+  OrderDetailResponse,
+  RevenueOrderDto,
+} from '@cafe/contracts';
 
 export interface OrdersReportFilter {
   fromUtc?: Date;
@@ -20,6 +25,11 @@ export interface CompletedOrderRecord {
 }
 
 export interface ReportsRepository {
+  getOrderDetails(id: string): Promise<OrderDetailResponse | null>;
+  listRevenueOrders(
+    fromUtc: Date,
+    toExclusiveUtc: Date,
+  ): Promise<RevenueOrderDto[]>;
   listOrders(filter: OrdersReportFilter): Promise<OrderReportRowDto[]>;
   listInvoicesPaidInRange(
     fromUtc: Date,
@@ -32,15 +42,44 @@ export interface ReportsRepository {
 }
 
 export interface InMemoryReportsSeed {
+  details?: OrderDetailResponse[];
   orders?: OrderReportRowDto[];
   invoices?: RevenueInvoiceRecord[];
 }
 
 export class InMemoryReportsRepository implements ReportsRepository {
+  private readonly details: OrderDetailResponse[];
+  async getOrderDetails(id: string) {
+    return structuredClone(
+      this.details.find((order) => order.id === id) ?? null,
+    );
+  }
+  async listRevenueOrders(
+    fromUtc: Date,
+    toExclusiveUtc: Date,
+  ): Promise<RevenueOrderDto[]> {
+    const invoices = await this.listInvoicesPaidInRange(
+      fromUtc,
+      toExclusiveUtc,
+    );
+    return this.orders
+      .filter((order) =>
+        invoices.some((invoice) => invoice.orderId === order.id),
+      )
+      .map((order) => ({
+        ...structuredClone(order),
+        collectedVndInPeriod: invoices
+          .filter((invoice) => invoice.orderId === order.id)
+          .reduce((sum, invoice) => sum + invoice.totalVnd, 0),
+        invoiceCount: invoices.filter((invoice) => invoice.orderId === order.id)
+          .length,
+      }));
+  }
   private readonly orders: OrderReportRowDto[];
   private readonly invoices: RevenueInvoiceRecord[];
 
   constructor(seed: InMemoryReportsSeed = {}) {
+    this.details = structuredClone(seed.details ?? []);
     this.orders = (seed.orders ?? []).map((o) => structuredClone(o));
     this.invoices = (seed.invoices ?? []).map((i) => structuredClone(i));
   }

@@ -13,6 +13,7 @@ import type {
   CategoryDto,
   MenuItem,
   OrderDto,
+  OrderDetailResponse,
   OrderInvoicesResponse,
   OrdersReportResponse,
   RevenueReportResponse,
@@ -26,6 +27,7 @@ type Entity = 'menu-items' | 'tables' | 'accounts';
 interface Editor {
   entity: Entity;
   id?: string;
+  hasOpenSession?: boolean;
   values: Record<string, string>;
 }
 const today = () =>
@@ -138,8 +140,14 @@ export function Admin() {
     const values: Record<string, string> = {};
     for (const key of fields)
       values[key] = String((item as Record<string, unknown>)[key] ?? '');
-    if (entity === 'accounts') values.password = '';
-    setEditor({ entity, id: item.id, values });
+    if (entity === 'accounts') values.resetPassword = '';
+    setEditor({
+      entity,
+      id: item.id,
+      values,
+      hasOpenSession:
+        entity === 'tables' && Boolean((item as TableDto).hasOpenSession),
+    });
   };
   const save = (event: FormEvent) => {
     event.preventDefault();
@@ -149,6 +157,7 @@ export function Admin() {
     if (editor.entity === 'accounts') {
       body.isActive = body.isActive === 'true';
       if (!body.password) delete body.password;
+      if (!body.resetPassword) delete body.resetPassword;
     }
     void action.run(async () => {
       await apiRequest(
@@ -193,6 +202,7 @@ export function Admin() {
     username: 'Tên đăng nhập',
     fullName: 'Họ tên',
     password: 'Mật khẩu',
+    resetPassword: 'Mật khẩu mới',
     role: 'Vai trò',
     isActive: 'Trạng thái tài khoản',
   };
@@ -339,7 +349,12 @@ export function Admin() {
                             Sửa
                           </button>
                           <button
-                            disabled={action.busy}
+                            disabled={action.busy || item.hasTransactions}
+                            title={
+                              item.hasTransactions
+                                ? 'Món đã có giao dịch; hãy chuyển sang ngừng bán.'
+                                : undefined
+                            }
                             onClick={() => {
                               if (window.confirm(`Xóa món ${item.name}?`))
                                 void action.run(() =>
@@ -556,13 +571,19 @@ export function Admin() {
                         disabled={action.busy}
                         onClick={() =>
                           void action.run(async () => {
-                            const [order, invoices] = await Promise.all([
-                              apiRequest<OrderDto>(`/api/orders/${item.id}`),
-                              apiRequest<OrderInvoicesResponse>(
-                                `/api/orders/${item.id}/invoices`,
-                              ),
-                            ]);
-                            setDetails({ order, invoices });
+                            const order = await apiRequest<OrderDetailResponse>(
+                              `/api/reports/orders/${item.id}`,
+                            );
+                            setDetails({
+                              order,
+                              invoices: {
+                                orderId: order.id,
+                                totalVnd: order.totalVnd,
+                                paidVnd: order.paidVnd,
+                                remainingVnd: order.remainingVnd,
+                                invoices: order.invoices,
+                              },
+                            });
                           }, 'Đã tải chi tiết đơn.')
                         }
                       >
@@ -614,6 +635,36 @@ export function Admin() {
                 </tbody>
               </table>
             </section>
+            <section className="panel table-scroll">
+              <h2>Chi tiết đơn có khoản thu trong kỳ</h2>
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Đơn / Bàn</th>
+                    <th>Trạng thái</th>
+                    <th>Tổng đơn</th>
+                    <th>Đã thu trong kỳ</th>
+                    <th>Số hóa đơn trong kỳ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {revenue.data.orders.map((order) => (
+                    <tr key={order.id}>
+                      <td>
+                        {order.id} · {order.tableCode}
+                      </td>
+                      <td>{order.status}</td>
+                      <td>{money(order.totalVnd)}</td>
+                      <td>{money(order.collectedVndInPeriod)}</td>
+                      <td>{order.invoiceCount}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!revenue.data.orders.length && (
+                <p>Không có khoản thu trong kỳ.</p>
+              )}
+            </section>
           </>
         )}
         {editor && (
@@ -643,7 +694,15 @@ export function Admin() {
                       }
                     >
                       {options[field].map(([key, label]) => (
-                        <option key={key} value={key}>
+                        <option
+                          key={key}
+                          value={key}
+                          disabled={
+                            field === 'operationalStatus' &&
+                            key === 'INACTIVE' &&
+                            editor.hasOpenSession
+                          }
+                        >
                           {label}
                         </option>
                       ))}
@@ -652,7 +711,7 @@ export function Admin() {
                     <input
                       autoFocus={index === 0}
                       type={
-                        field === 'password'
+                        ['password', 'resetPassword'].includes(field)
                           ? 'password'
                           : field === 'priceVnd'
                             ? 'number'
@@ -667,7 +726,8 @@ export function Admin() {
                       }
                       required={
                         field !== 'description' &&
-                        (field !== 'password' || !editor.id)
+                        (!['password', 'resetPassword'].includes(field) ||
+                          !editor.id)
                       }
                       value={value}
                       onChange={(event) =>

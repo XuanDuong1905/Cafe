@@ -1,4 +1,9 @@
-import type { OrderReportRowDto } from '@cafe/contracts';
+import type {
+  OrderReportRowDto,
+  OrderDetailResponse,
+  RevenueOrderDto,
+} from '@cafe/contracts';
+import { mapOrder, mapInvoice } from '../billing/prisma-repository.js';
 import type { PrismaClient } from '@prisma/client';
 
 import type {
@@ -10,6 +15,72 @@ import type {
 
 export class PrismaReportsRepository implements ReportsRepository {
   constructor(private readonly prisma: PrismaClient) {}
+  async getOrderDetails(id: string): Promise<OrderDetailResponse | null> {
+    const row = await this.prisma.order.findUnique({
+      where: { id },
+      include: {
+        items: { orderBy: { createdAt: 'asc' } },
+        table: true,
+        invoices: {
+          orderBy: { paidAt: 'asc' },
+          include: {
+            allocations: { include: { orderItem: { select: { name: true } } } },
+          },
+        },
+      },
+    });
+    if (!row) return null;
+    const order = mapOrder(row);
+    const invoices = row.invoices.map(mapInvoice);
+    const latest = invoices[invoices.length - 1];
+    const cashier =
+      latest && !latest.receipt
+        ? await this.prisma.staffAccount.findUnique({
+            where: { id: latest.collectedByStaffId },
+            select: { fullName: true },
+          })
+        : null;
+    return {
+      ...order,
+      code: row.id,
+      table: row.table,
+      lines: order.items,
+      invoices,
+      invoiceCount: invoices.length,
+      cashierName: latest?.receipt?.cashierName ?? cashier?.fullName ?? null,
+      paymentMethod: latest?.paymentMethod ?? null,
+    };
+  }
+  async listRevenueOrders(
+    fromUtc: Date,
+    toExclusiveUtc: Date,
+  ): Promise<RevenueOrderDto[]> {
+    const paidAt = { gte: fromUtc, lt: toExclusiveUtc };
+    const rows = await this.prisma.order.findMany({
+      where: { invoices: { some: { paidAt } } },
+      include: {
+        items: true,
+        invoices: { where: { paidAt }, select: { totalVnd: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map((row) => {
+      const order = mapOrder(row);
+      return {
+        id: row.id,
+        tableCode: row.tableCode,
+        status: row.status,
+        createdAt: row.createdAt.toISOString(),
+        totalVnd: order.totalVnd,
+        paidVnd: order.paidVnd,
+        collectedVndInPeriod: row.invoices.reduce(
+          (sum, invoice) => sum + invoice.totalVnd,
+          0,
+        ),
+        invoiceCount: row.invoices.length,
+      };
+    });
+  }
 
   public async listOrders(
     filter: OrdersReportFilter,
@@ -49,7 +120,7 @@ export class PrismaReportsRepository implements ReportsRepository {
       let itemCount = 0;
 
       for (const item of row.items) {
-        if (item.status === 'CANCELLED') {
+        if (item.status === 'CANCELLED' || item.status === 'UNAVAILABLE') {
           continue;
         }
         totalVnd += item.quantity * item.unitPriceVnd;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { StaffDto, StaffRole } from '@cafe/contracts';
+import type { MeResponse, StaffRole } from '@cafe/contracts';
 import { Admin } from './areas/admin/Admin';
 import { Menu } from './areas/customer/Menu';
 import { KDS } from './areas/kds/KDS';
@@ -30,10 +30,11 @@ export function App() {
     const onPop = () =>
       setPath(window.location.pathname.replace(/\/$/, '') || '/menu');
     window.addEventListener('cafe:auth', onAuth);
+    window.addEventListener('storage', onAuth);
     window.addEventListener('popstate', onPop);
     if (getToken())
-      void apiRequest<StaffDto>('/api/auth/me')
-        .then(setStaff)
+      void apiRequest<MeResponse>('/api/auth/me')
+        .then((result) => setStaff(result.user))
         .catch(() => {}) // apiRequest clears the session only for a confirmed 401.
         .finally(() => setChecking(false));
     const poll = window.setInterval(() => {
@@ -41,6 +42,7 @@ export function App() {
     }, 30_000);
     return () => {
       window.removeEventListener('cafe:auth', onAuth);
+      window.removeEventListener('storage', onAuth);
       window.removeEventListener('popstate', onPop);
       clearInterval(poll);
     };

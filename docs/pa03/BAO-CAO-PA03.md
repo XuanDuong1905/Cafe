@@ -1,5 +1,7 @@
 # BÁO CÁO THIẾT KẾ HỆ THỐNG (PA03)
 
+> Cập nhật triển khai 12/12/2026: [Backend handoff](../BACKEND-HANDOFF.md) thay thế quy tắc thanh toán từng phần và cách tính tiền món `UNAVAILABLE` trong bản thiết kế này. Các phần còn lại được giữ làm hồ sơ thiết kế.
+
 **Đề tài:** Hệ thống Quản lý Quán Cà phê  
 **Nhóm thực hiện:** Nhóm 18  
 **Trạng thái:** Bản tổng hợp PA03 (đã có đủ 5 phần từ các nhánh thành viên; cập nhật giao diện 4 khu vực `/menu`, `/pos`, `/kds`, `/admin` trên ứng dụng web).

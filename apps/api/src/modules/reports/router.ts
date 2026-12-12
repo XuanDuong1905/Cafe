@@ -30,6 +30,15 @@ function readQueryString(value: unknown): string | undefined {
 export function createReportsRouter(reportsService: ReportsService): Router {
   const router = Router();
   router.use(attachServiceContext());
+  router.get(
+    '/reports/orders/:orderId',
+    requireStaffRole('MANAGER'),
+    asyncHandler(async (req, res) => {
+      res.json(
+        await reportsService.getOrderDetails(String(req.params.orderId)),
+      );
+    }),
+  );
 
   router.get(
     '/reports/orders',

@@ -9,6 +9,7 @@ import { Redis } from 'ioredis';
 import { AuthService } from './modules/auth/service.js';
 import { createAuthRouter } from './modules/auth/router.js';
 import { createCatalogRouter } from './modules/catalog/router.js';
+import { CatalogService } from './modules/catalog/service.js';
 import { PrismaServiceRepository } from './modules/service/prisma-repository.js';
 import { InMemoryServiceRepository } from './modules/service/repository.js';
 import {
@@ -100,7 +101,13 @@ export function createApplication(
   app.use('/api', auth.middleware(), attachServiceContext());
   app.use('/api', createAuthRouter(auth, revoke));
   app.use('/api', createCatalogRouter(prisma, revoke));
-  app.use('/api', createServiceRouter(flow));
+  const catalog = new CatalogService(prisma);
+  app.use(
+    '/api',
+    createServiceRouter(flow, (staff) =>
+      catalog.getShiftSummary(staff.id, staff.sessionId),
+    ),
+  );
   app.use(
     '/api',
     createBillingRouter(
@@ -143,14 +150,12 @@ export function createApplication(
       error instanceof ZodError ||
       (error instanceof SyntaxError && 'body' in error)
     ) {
-      res
-        .status(400)
-        .json({
-          code: 'VALIDATION_ERROR',
-          message: 'Dữ liệu gửi lên không hợp lệ.',
-          details:
-            error instanceof ZodError ? { issues: error.issues } : undefined,
-        });
+      res.status(400).json({
+        code: 'VALIDATION_ERROR',
+        message: 'Dữ liệu gửi lên không hợp lệ.',
+        details:
+          error instanceof ZodError ? { issues: error.issues } : undefined,
+      });
       return;
     }
     const code =
@@ -158,12 +163,10 @@ export function createApplication(
         ? error.code
         : undefined;
     if (code === 'P2002' || code === 'P2003' || code === 'P2034') {
-      res
-        .status(409)
-        .json({
-          code: 'CONCURRENT_MODIFICATION',
-          message: 'Dữ liệu trùng hoặc đang được sử dụng. Vui lòng tải lại.',
-        });
+      res.status(409).json({
+        code: 'CONCURRENT_MODIFICATION',
+        message: 'Dữ liệu trùng hoặc đang được sử dụng. Vui lòng tải lại.',
+      });
       return;
     }
     if (code === 'P2025') {
@@ -173,12 +176,10 @@ export function createApplication(
       return;
     }
     console.error(error instanceof Error ? error.name : 'API error');
-    res
-      .status(500)
-      .json({
-        code: 'INTERNAL_ERROR',
-        message: 'Không thể xử lý yêu cầu lúc này.',
-      });
+    res.status(500).json({
+      code: 'INTERNAL_ERROR',
+      message: 'Không thể xử lý yêu cầu lúc này.',
+    });
   };
   app.use(errors);
   return {
