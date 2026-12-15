@@ -68,6 +68,10 @@ export interface MenuItem {
   priceVnd: number;
   code?: string;
   available?: boolean;
+  description?: string;
+  status?: 'CON_MON' | 'TAM_HET' | 'NGUNG_BAN';
+  categoryId?: string;
+  categoryName?: string;
 }
 
 export interface MenuResponse {
@@ -297,3 +301,6 @@ export interface ServerToClientEvents {
   }) => void;
   'session:closed': (data: { session: ServiceSessionDto; table: TableDto }) => void;
 }
+
+export * from './auth.js';
+export * from './catalog.js';
