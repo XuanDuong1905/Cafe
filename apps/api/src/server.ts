@@ -5,7 +5,23 @@ import { PrismaClient } from '@prisma/client';
 import express, { type ErrorRequestHandler } from 'express';
 import { Redis } from 'ioredis';
 
-import { createCatalogRouter } from './modules/catalog/router.js';
+import {
+  AuthError,
+  AuthService,
+  createAuthenticateStaffMiddleware,
+  createAuthRouter,
+  hasAuthPrismaModels,
+  InMemoryAuthRepository,
+  PrismaAuthRepository,
+} from './modules/auth/index.js';
+import {
+  CatalogError,
+  CatalogService,
+  createCatalogRouter,
+  hasCatalogPrismaModels,
+  InMemoryCatalogRepository,
+  PrismaCatalogRepository,
+} from './modules/catalog/index.js';
 import { ServiceError } from './modules/service/errors.js';
 import {
   DEFAULT_PENDING_TTL_SECONDS,
@@ -45,6 +61,54 @@ const app = express();
 const server = createServer(app);
 
 const serviceRepository = new InMemoryServiceRepository({ prisma });
+const hasDatabaseUrl = Boolean(process.env.DATABASE_URL?.trim());
+const authRepository =
+  hasDatabaseUrl && hasAuthPrismaModels(prisma)
+    ? new PrismaAuthRepository(prisma)
+    : new InMemoryAuthRepository();
+const authService = new AuthService({ repository: authRepository });
+
+const catalogRepository =
+  hasDatabaseUrl && hasCatalogPrismaModels(prisma)
+    ? new PrismaCatalogRepository(prisma)
+    : new InMemoryCatalogRepository({
+        hooks: {
+          hasOpenSessionForTable: async (tableId) =>
+            Boolean(await serviceRepository.findOpenSessionByTableId(tableId)),
+          hasTransactionsForMenuItem: async (menuItemId) => {
+            const openOrders = await serviceRepository.listOpenOrders();
+            return openOrders.some((order) =>
+              order.items.some((item) => item.menuItemId === menuItemId),
+            );
+          },
+          onMenuItemChanged: (item) => {
+            serviceRepository.upsertFallbackMenuItem({
+              id: item.id,
+              code: item.code,
+              name: item.name,
+              priceVnd: item.priceVnd,
+              available: item.available,
+            });
+          },
+        },
+      });
+
+// Sync initial in-memory catalog menu into serviceRepository so GET /api/menu and POST /api/orders match on startup.
+if (catalogRepository instanceof InMemoryCatalogRepository) {
+  void catalogRepository.listMenuItems({ includeDiscontinued: true }).then((items) => {
+    for (const item of items) {
+      serviceRepository.upsertFallbackMenuItem({
+        id: item.id,
+        code: item.code,
+        name: item.name,
+        priceVnd: item.priceVnd,
+        available: item.available,
+      });
+    }
+  });
+}
+
+const catalogService = new CatalogService(catalogRepository);
 const pendingStore = createPendingStore();
 const socketGateway = createSocketGateway({
   httpServer: server,
@@ -67,7 +131,9 @@ app.get('/api/health', (_request, response) => {
   response.json({ status: 'ok' } satisfies HealthResponse);
 });
 
-app.use('/api', createCatalogRouter(prisma));
+app.use('/api', createAuthenticateStaffMiddleware(authService));
+app.use('/api', createAuthRouter(authService));
+app.use('/api', createCatalogRouter(catalogService));
 app.use('/api', createServiceRouter(serviceFlow));
 
 app.use('/api', (_request, response) => {
@@ -83,7 +149,7 @@ const handleError: ErrorRequestHandler = (error: unknown, _request, response, ne
     return;
   }
 
-  if (error instanceof ServiceError) {
+  if (error instanceof ServiceError || error instanceof AuthError || error instanceof CatalogError) {
     response.status(error.statusCode).json(error.toApiError());
     return;
   }
