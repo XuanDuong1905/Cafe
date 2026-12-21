@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type {
   CreateInvoiceResponse,
   OrderInvoicesResponse,
@@ -100,6 +100,10 @@ export function POS() {
     ) || [];
   const order =
     visibleOrders.find((order) => order.id === selected) || visibleOrders[0];
+  const pendingCancellationId = useId();
+  const hasUnresolvedItems = order?.items.some(
+    (item) => item.status === 'UNAVAILABLE',
+  );
   const mutate = (path: string, body: object = {}) =>
     action.run(() =>
       apiRequest(path, { method: 'POST', body: JSON.stringify(body) }),
@@ -128,6 +132,14 @@ export function POS() {
         });
         remember({ ...value, status: 'paid' });
       } catch (error) {
+        if (
+          error instanceof ApiFailure &&
+          error.error.code === 'UNRESOLVED_UNAVAILABLE_ITEMS'
+        ) {
+          remember(null);
+          await resource.reload();
+          throw error;
+        }
         if (
           error instanceof ApiFailure &&
           error.status < 500 &&
@@ -298,7 +310,10 @@ export function POS() {
                       {item.name} × {item.quantity}
                     </b>
                     <p>
-                      {item.status} · {item.note} {item.unavailableReason}
+                      {item.status === 'UNAVAILABLE'
+                        ? 'Chờ khách xác nhận hủy'
+                        : item.status}{' '}
+                      · {item.note} {item.unavailableReason}
                     </p>
                     <small>
                       Đã trả {item.paidQuantity}/{item.quantity} ·{' '}
@@ -323,6 +338,11 @@ export function POS() {
                 Tổng: {money(order.totalVnd)} · Đã thu: {money(order.paidVnd)} ·
                 Còn lại: <b>{money(order.remainingVnd)}</b>
               </p>
+              {hasUnresolvedItems && (
+                <p id={pendingCancellationId} className="notice" role="status">
+                  Chờ khách xác nhận hủy món không thể phục vụ.
+                </p>
+              )}
               <div className="payment-controls">
                 <label>
                   Phương thức
@@ -338,6 +358,9 @@ export function POS() {
                 </label>
                 <button
                   className="primary-button pos-btn primary"
+                  aria-describedby={
+                    hasUnresolvedItems ? pendingCancellationId : undefined
+                  }
                   disabled={
                     action.busy ||
                     attempt?.status === 'pending' ||
@@ -345,9 +368,7 @@ export function POS() {
                     order.totalVnd <= 0 ||
                     order.items.some(
                       (item) =>
-                        !['CANCELLED', 'UNAVAILABLE', 'SERVED'].includes(
-                          item.status,
-                        ),
+                        item.status !== 'CANCELLED' && item.status !== 'SERVED',
                     )
                   }
                   onClick={() =>
@@ -361,12 +382,12 @@ export function POS() {
                   Thanh toán toàn bộ
                 </button>
                 <button
+                  aria-describedby={
+                    hasUnresolvedItems ? pendingCancellationId : undefined
+                  }
                   disabled={
                     action.busy ||
-                    order.items.some(
-                      (item) =>
-                        !['CANCELLED', 'UNAVAILABLE'].includes(item.status),
-                    )
+                    order.items.some((item) => item.status !== 'CANCELLED')
                   }
                   onClick={() =>
                     void mutate(`/api/sessions/${order.sessionId}/close-empty`)

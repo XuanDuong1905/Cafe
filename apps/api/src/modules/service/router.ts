@@ -183,6 +183,13 @@ export function createServiceRouter(
             cancel: z.boolean().optional(),
             reason: z.string().max(1000).optional(),
           })
+          .strict()
+          .refine(
+            (body) =>
+              body.cancel !== true ||
+              (body.quantity === undefined && body.note === undefined),
+            { message: 'Yêu cầu hủy món không được kèm số lượng hoặc ghi chú.' },
+          )
           .parse(req.body) as UpdateOrderItemBody,
         {
           sessionToken: req.sessionToken,
@@ -217,6 +224,7 @@ export function createServiceRouter(
     asyncHandler(async (req, res) => {
       const body: MarkItemUnavailableBody = z
         .object({ reason: z.string().trim().min(1).max(1000) })
+        .strict()
         .parse(req.body);
       const result = await service.markItemUnavailable(
         String(req.params.itemId ?? ''),
@@ -245,6 +253,7 @@ export function createServiceRouter(
     '/sessions/:sessionId/close-empty',
     requireStaffRole('SERVER'),
     asyncHandler(async (req, res) => {
+      z.object({}).strict().parse(req.body);
       const result = await service.closeEmptySession(
         String(req.params.sessionId ?? ''),
         req.staffUser!,

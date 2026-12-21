@@ -46,7 +46,7 @@ Các lệnh chấm ở trên dùng Node `24.16.0`, npm `11.13.0` và trình duy�
 ### 04. Xử lý món báo hết theo phạm vi đã duyệt — F02
 
 - [x] Viết test HTTP theo [contract món báo hết](../docs/api/orders.md#task-04--món-báo-hết-chờ-khách-xác-nhận) và xác nhận test đỏ đúng quy tắc trên `55b5205`.
-- [ ] Đồng bộ trạng thái dòng, lý do, tổng tiền, điều kiện thu và đóng lượt của khách, KDS và POS. Báo hết đưa món vào chờ xử lý. Khách xác nhận hủy rồi mới loại tiền, chọn món khác bắt đầu một thao tác đặt mới.
+- [x] Đồng bộ trạng thái dòng, lý do, tổng tiền, điều kiện thu và đóng lượt của khách, KDS và POS. Báo hết đưa món vào chờ xử lý. Khách xác nhận hủy rồi mới loại tiền, chọn món khác bắt đầu một thao tác đặt mới.
 - **Kiểm đạt** — Chạy `TC-PC-02` và `TC-KH-06` với một món đã giao và một món báo hết, cả từ chờ pha lẫn đang pha. Chốt tiền bị khóa đến khi khách xác nhận hủy. Kiểm số tiền và dấu vết trước và sau khi xác nhận.
 - **Điểm bắt đầu** — `shared/order-totals.ts`, `modules/service/service.ts`, `modules/billing/service.ts` và Menu/POS/KDS.
 
@@ -61,6 +61,12 @@ Các lệnh chấm ở trên dùng Node `24.16.0`, npm `11.13.0` và trình duy�
 | `QD-08`, hóa đơn lịch sử | Tổng 60.000 ₫ và phiếu đã thu được giữ nguyên | Ca tương thích qua |
 
 `npm.cmd run test:integration` chạy với PostgreSQL và Redis cô lập, có 10 ca qua và 7 ca đỏ theo quy tắc trên. `npm.cmd test` có 35 ca API qua và 2 ca đỏ về tổng tiền và mã lỗi khi thu. `npm.cmd run test:web` qua 6/6 và `npm.cmd run typecheck` thành công. Các assertion xung đột với contract PA04 được cập nhật ở test baseline liên quan. Kỳ vọng cũ có thể đối chiếu trong Git trước commit này.
+
+#### Kết quả sau triển khai
+
+- `npm.cmd test` qua 43/43. `npm.cmd run test:e2e` qua 17/17 ca HTTP với PostgreSQL và Redis cô lập, sau đó qua 11/11 ca Chromium. `npm.cmd run typecheck` và `npm.cmd run build` đều thành công.
+- Ca `TC-PC-02` giữ tổng 95.000 ₫ khi báo hết từ `CONFIRMED` hoặc `PREPARING`, giảm còn 60.000 ₫ sau khi khách xác nhận hủy. Ca `TC-TT-02/07` xác nhận API trả 409 khi khách chưa xác nhận, rồi cho đóng lượt hoặc thu tiền theo fixture. Ca hóa đơn lịch sử vẫn trả đúng tổng và phiếu đã thu.
+- Ca Chromium trên bàn `QR-B04` kiểm khách thấy lý do và lưu ý về tổng tiền. POS hiển thị lý do khóa, khóa nút thu tiền và đóng lượt, rồi mở nút đóng lượt sau xác nhận. Trang khách và POS không cuộn ngang ở 360, 768 và 1280 CSS px trong trạng thái chờ hủy.
 
 ### 05. Chốt chờ thu và mở lại — F01
 

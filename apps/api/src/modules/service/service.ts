@@ -1,4 +1,7 @@
-import { assertOrderTotalVnd } from '../../shared/order-totals.js';
+import {
+  assertOrderTotalVnd,
+  assertUnavailableItemsResolved,
+} from '../../shared/order-totals.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import type {
@@ -805,7 +808,7 @@ export class ServiceFlow {
 
   /**
    * CN-05 / QD-05 / QD-07 / QD-08 / TC-07 / TC-08 / TC-09:
-   * Edit quantity/note (only when CONFIRMED) or cancel item (when CONFIRMED or UNAVAILABLE).
+   * Edit or cancel a CONFIRMED item. Only its customer can cancel an UNAVAILABLE item.
    */
   public async updateOrderItem(
     orderId: string,
@@ -875,10 +878,34 @@ export class ServiceFlow {
           );
         }
 
+        const latestItem = latestOrder.items.find((item) => item.id === itemId);
+        if (!latestItem) {
+          throw new ServiceError(
+            404,
+            'ORDER_ITEM_NOT_FOUND',
+            'Không tìm thấy dòng món trong đơn hàng.',
+          );
+        }
+        if (latestItem.status === 'UNAVAILABLE' && actorType !== 'CUSTOMER') {
+          throw new ServiceError(
+            403,
+            'FORBIDDEN',
+            'Chỉ khách của lượt phục vụ được xác nhận hủy món không thể phục vụ.',
+          );
+        }
+        if (latestItem.paidQuantity > 0) {
+          throw new ServiceError(
+            409,
+            'INVALID_STATE_TRANSITION',
+            'Không thể hủy món đã được thanh toán.',
+          );
+        }
         const updated = await tx.updateOrderItem(
           itemId,
           { status: 'CANCELLED' },
-          ['CONFIRMED', 'UNAVAILABLE'],
+          actorType === 'CUSTOMER'
+            ? ['CONFIRMED', 'UNAVAILABLE']
+            : ['CONFIRMED'],
         );
 
         const auditLog = await tx.createAuditLog({
@@ -887,8 +914,8 @@ export class ServiceFlow {
           actorId,
           action: 'CANCEL',
           reason: body.reason?.trim() || 'Khách xác nhận hủy món',
-          previousQuantity: found.item.quantity,
-          newQuantity: found.item.quantity,
+          previousQuantity: latestItem.quantity,
+          newQuantity: latestItem.quantity,
         });
 
         return { ...updated, auditLog };
@@ -1166,18 +1193,7 @@ export class ServiceFlow {
       session
         ? REDIS_KEYS.tableLock(session.tableId)
         : 'cafe:lock:invalid-session',
-      async () => {
-        if (
-          session &&
-          (await this.pendingStore.listPendingRequests(session.tableId)).length
-        )
-          throw new ServiceError(
-            409,
-            'CONCURRENT_MODIFICATION',
-            'Bàn còn yêu cầu chờ duyệt. Hãy xử lý trước khi đóng lượt.',
-          );
-        return this.closeEmptySessionImpl(sessionId, staff);
-      },
+      () => this.closeEmptySessionImpl(sessionId, staff),
     );
   }
 
@@ -1212,9 +1228,9 @@ export class ServiceFlow {
 
       let order = await tx.findOrderBySessionId(session.id);
       if (order) {
+        assertUnavailableItemsResolved(order.items);
         const hasActiveOrBillableItems = order.items.some(
-          (item) =>
-            item.status !== 'CANCELLED' && item.status !== 'UNAVAILABLE',
+          (item) => item.status !== 'CANCELLED',
         );
         if (hasActiveOrBillableItems || order.paidVnd > 0) {
           throw new ServiceError(
@@ -1223,9 +1239,15 @@ export class ServiceFlow {
             'Lượt phục vụ vẫn còn món hợp lệ hoặc đã phát sinh thanh toán, không thể đóng không thu tiền.',
           );
         }
-
-        order = await tx.updateOrderStatus(order.id, 'CANCELLED');
       }
+
+      if ((await this.pendingStore.listPendingRequests(session.tableId)).length)
+        throw new ServiceError(
+          409,
+          'CONCURRENT_MODIFICATION',
+          'Bàn còn yêu cầu chờ duyệt. Hãy xử lý trước khi đóng lượt.',
+        );
+      if (order) order = await tx.updateOrderStatus(order.id, 'CANCELLED');
 
       const closedSession = await tx.closeSession({
         sessionId: session.id,

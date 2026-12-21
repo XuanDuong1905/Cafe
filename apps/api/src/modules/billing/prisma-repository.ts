@@ -58,7 +58,7 @@ export function mapOrder(row: {
   items: Parameters<typeof mapOrderItem>[0][];
 }): OrderDto {
   const items = row.items.map(mapOrderItem);
-  const totals = computeOrderTotals(items);
+  const totals = computeOrderTotals(items, row.status);
   return {
     id: row.id,
     sessionId: row.sessionId,

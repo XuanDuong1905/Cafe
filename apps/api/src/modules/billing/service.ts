@@ -1,5 +1,8 @@
 import { buildReceipt } from './receipt.js';
-import { assertOrderTotalVnd } from '../../shared/order-totals.js';
+import {
+  assertOrderTotalVnd,
+  assertUnavailableItemsResolved,
+} from '../../shared/order-totals.js';
 import { createHash } from 'node:crypto';
 import type {
   CreateInvoiceBody,
@@ -241,8 +244,9 @@ export class BillingService {
         );
       }
 
+      assertUnavailableItemsResolved(order.items);
       const billableItems = order.items.filter(
-        (item) => item.status !== 'CANCELLED' && item.status !== 'UNAVAILABLE',
+        (item) => item.status !== 'CANCELLED',
       );
       if (billableItems.some((item) => item.status !== 'SERVED')) {
         throw new ServiceError(

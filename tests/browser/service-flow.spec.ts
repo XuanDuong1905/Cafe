@@ -189,15 +189,40 @@ test('unavailable item reason reaches customer, cancellation unlocks empty-sessi
     await expect(
       customer.getByText('Không thể phục vụ — Hết sữa tươi'),
     ).toBeVisible();
+    const customerNotice = customer.getByText(
+      'Món báo hết vẫn nằm trong tổng tiền đến khi bạn xác nhận hủy.',
+    );
+    const staffNotice = pos.getByText(
+      'Chờ khách xác nhận hủy món không thể phục vụ.',
+      { exact: true },
+    );
+    for (const width of [360, 768, 1280]) {
+      await customer.setViewportSize({ width, height: 844 });
+      await pos.setViewportSize({ width, height: 844 });
+      await expect(customerNotice).toBeVisible();
+      await expect(staffNotice).toBeVisible();
+      for (const page of [customer, pos]) {
+        const documentWidth = await page.evaluate(
+          () => document.documentElement.scrollWidth,
+        );
+        expect(documentWidth).toBeLessThanOrEqual(width);
+      }
+    }
+    await expect(
+      pos.getByRole('button', { name: 'Thanh toán toàn bộ' }),
+    ).toBeDisabled();
+    const closeWithoutPayment = pos.getByRole('button', {
+      name: 'Đóng lượt không có món tính tiền',
+    });
+    await expect(closeWithoutPayment).toBeDisabled();
     await customer
       .getByRole('button', { name: 'Xác nhận hủy để chọn món thay thế' })
       .click();
     await expect(
       customer.getByText('Đã hủy — Hết sữa tươi', { exact: true }),
     ).toBeVisible();
-    await pos
-      .getByRole('button', { name: 'Đóng lượt không có món tính tiền' })
-      .click();
+    await expect(closeWithoutPayment).toBeEnabled();
+    await closeWithoutPayment.click();
     await expect(pos.getByText('Chưa có đơn đang phục vụ.')).toBeVisible();
     await expect(
       customer.getByText('Lượt phục vụ đã kết thúc.', { exact: false }),

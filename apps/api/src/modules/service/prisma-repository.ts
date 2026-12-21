@@ -163,7 +163,8 @@ export class PrismaServiceRepository implements ServiceRepository {
             'ORDER_ITEM_NOT_FOUND',
             'Không tìm thấy món.',
           );
-        assertOrderTotalVnd(result.order.totalVnd);
+        if (patch.status !== 'CANCELLED')
+          assertOrderTotalVnd(result.order.totalVnd);
         await db.order.update({
           where: { id: result.order.id },
           data: { updatedAt: new Date() },

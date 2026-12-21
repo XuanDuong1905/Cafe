@@ -466,6 +466,11 @@ export function Menu() {
               Tổng: {money(order.totalVnd)} · Đã trả: {money(order.paidVnd)} ·
               Còn lại: <b>{money(order.remainingVnd)}</b>
             </p>
+            {order.items.some((item) => item.status === 'UNAVAILABLE') && (
+              <p role="status">
+                Món báo hết vẫn nằm trong tổng tiền đến khi bạn xác nhận hủy.
+              </p>
+            )}
           </div>
         </section>
       )}

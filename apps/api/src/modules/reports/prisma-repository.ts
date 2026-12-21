@@ -5,6 +5,10 @@ import type {
 } from '@cafe/contracts';
 import { mapOrder, mapInvoice } from '../billing/prisma-repository.js';
 import type { PrismaClient } from '@prisma/client';
+import {
+  computeOrderTotals,
+  isIncludedInOrderTotal,
+} from '../../shared/order-totals.js';
 
 import type {
   CompletedOrderRecord,
@@ -115,18 +119,10 @@ export class PrismaReportsRepository implements ReportsRepository {
     });
 
     return rows.map((row) => {
-      let totalVnd = 0;
-      let paidVnd = 0;
-      let itemCount = 0;
-
-      for (const item of row.items) {
-        if (item.status === 'CANCELLED' || item.status === 'UNAVAILABLE') {
-          continue;
-        }
-        totalVnd += item.quantity * item.unitPriceVnd;
-        paidVnd += item.paidQuantity * item.unitPriceVnd;
-        itemCount += item.quantity;
-      }
+      const totals = computeOrderTotals(row.items, row.status);
+      const itemCount = row.items
+        .filter((item) => isIncludedInOrderTotal(item.status, row.status))
+        .reduce((count, item) => count + item.quantity, 0);
 
       return {
         id: row.id,
@@ -134,9 +130,7 @@ export class PrismaReportsRepository implements ReportsRepository {
         tableId: row.tableId,
         tableCode: row.tableCode,
         status: row.status,
-        totalVnd,
-        paidVnd,
-        remainingVnd: Math.max(0, totalVnd - paidVnd),
+        ...totals,
         invoiceCount: row._count.invoices,
         itemCount,
         createdAt: row.createdAt.toISOString(),

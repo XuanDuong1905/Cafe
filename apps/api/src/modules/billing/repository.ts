@@ -262,7 +262,7 @@ export class InMemoryBillingRepository implements BillingRepository {
             }
           }
           if (changed) {
-            const totals = computeOrderTotals(order.items);
+            const totals = computeOrderTotals(order.items, order.status);
             order.totalVnd = totals.totalVnd;
             order.paidVnd = totals.paidVnd;
             order.remainingVnd = totals.remainingVnd;

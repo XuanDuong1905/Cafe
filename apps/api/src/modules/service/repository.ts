@@ -242,7 +242,7 @@ function buildOrderDto(
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
     .map((item) => structuredClone(item));
 
-  const totals = computeOrderTotals(items);
+  const totals = computeOrderTotals(items, order.status);
   return {
     id: order.id,
     sessionId: order.sessionId,
@@ -577,10 +577,12 @@ export class InMemoryServiceRepository implements ServiceRepository {
           );
         }
         order.updatedAt = now;
-        assertOrderTotalVnd(buildOrderDto(target, order).totalVnd);
+        const updatedOrder = buildOrderDto(target, order);
+        if (patch.status !== 'CANCELLED')
+          assertOrderTotalVnd(updatedOrder.totalVnd);
         return {
           item: structuredClone(item),
-          order: buildOrderDto(target, order),
+          order: updatedOrder,
         };
       },
 
