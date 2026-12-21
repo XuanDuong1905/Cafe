@@ -12,9 +12,24 @@ Xem [báo cáo rà soát](plan.md) để đối chiếu mã F01–F07. Làm từ
 
 ### 02. Khôi phục lệnh test và ghi baseline
 
-- [ ] Kiểm tra các file bị xóa với nhóm và lịch sử `574a67c`. Khôi phục bộ test, runner và script tương ứng với phạm vi đã chốt. Đối chiếu dependency và lockfile. Giữ các assertion cũ làm bằng chứng lịch sử, có ghi nhận riêng khi tiêu chí đã đổi.
+- [x] Khôi phục bộ test, runner và các script từ lịch sử `574a67c`. Khôi phục Playwright và Embedded PostgreSQL trong manifest và lockfile để chạy lại baseline. Giữ các assertion cũ làm bằng chứng về hành vi hiện tại.
 - **Kiểm đạt** — `npm.cmd test`, `npm.cmd run test:integration` và `npm.cmd run test:e2e` chạy được trong môi trường test riêng. Ghi ca qua, ca đỏ và nguyên nhân. Có fixture hai phục vụ cùng vai trò, hai khách độc lập và ID được tạo trước khi dùng ở màn chi tiết.
 - **Điểm bắt đầu** — `package.json`, `apps/api/package.json`, `scripts/run-integration.mjs`, `apps/api/src/integration` và `tests/browser` trong lịch sử.
+
+#### Kết quả baseline trước khi đổi nghiệp vụ
+
+| Lệnh | Kết quả trên `556468a` cùng fixture Task 02 |
+| --- | --- |
+| `npm.cmd test` | 37/37 ca API và 6/6 ca API client qua. |
+| `npm.cmd run test:integration` | 10/10 ca qua với PostgreSQL 16 và Redis thực. Runner áp dụng 4 migration và seed vào DB test mới. |
+| `npm.cmd run test:e2e` | 10/10 ca integration chạy lại, sau đó 11/11 ca Chromium qua. |
+| `npm.cmd run typecheck` và `npm.cmd run build` | Cả hai thành công. |
+
+Ca thu tiền đồng thời tạo hai tài khoản `SERVER` khác nhau qua API, dùng ID đơn sinh thật và xác minh hóa đơn duy nhất ghi đúng người thu. Hai lần đặt tại cùng bàn có ID yêu cầu và token chờ riêng. [Ca kiểm tích hợp](../apps/api/src/integration/full-flow.test.ts)
+
+Các ca về hóa đơn hiện xác nhận phiên bản thu toàn bộ. Ca về món báo hết hiện xác nhận phiên bản loại tiền ngay. Hai kết quả là sai lệch F01/F02 đã ghi trong kế hoạch đối với PA04. Các ca kỳ vọng mới về chốt và tách hóa đơn, chờ khách xác nhận hủy sẽ dùng contract được duyệt ở Task 03.
+
+Các lệnh chấm ở trên dùng Node `24.16.0`, npm `11.13.0` và trình duyệt do Playwright cài trong `.test-data/browsers`. Với máy mới, đặt `$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path (Get-Location).Path '.test-data/browsers'` rồi chạy `npx.cmd playwright install chromium`. Hai lần chạy integration đặt `REDIS_TEST_BINARY` đến Redis cục bộ để runner dùng một tiến trình cô lập. Runner dùng kho yêu cầu tạm trong bộ nhớ khi biến này trống.
 
 ### 03. Lập contract cho từng thay đổi
 

@@ -961,6 +961,27 @@ test('admin CRUD validates role, locks live tables, hides discontinued dishes, a
 });
 
 test('durable add-on replay, unavailable resolution, pending requests and concurrent collection preserve balances', async () => {
+  const peerCredentials = {
+    username: `collection-test-${randomUUID()}`,
+    password: 'Testing@123',
+  };
+  await request<AccountDto>('/admin/accounts', {
+    method: 'POST',
+    token: manager.token,
+    body: {
+      ...peerCredentials,
+      fullName: 'Collection test server',
+      role: 'SERVER',
+    },
+    status: 201,
+  });
+  const peer = await request<LoginResponse>('/auth/login', {
+    method: 'POST',
+    body: peerCredentials,
+  });
+  assert.equal(peer.user.role, 'SERVER');
+  assert.notEqual(peer.user.id, server.user.id);
+
   const dish = (await request<MenuResponse>('/menu')).items.find(
     (item) => item.status === 'CON_MON',
   )!;
@@ -1029,6 +1050,8 @@ test('durable add-on replay, unavailable resolution, pending requests and concur
   });
   assert.equal(extra.mode, 'PENDING');
   if (extra.mode !== 'PENDING') return;
+  assert.notEqual(extra.request.id, pending.request.id);
+  assert.notEqual(extra.pendingToken, pending.pendingToken);
   await request('/invoices', {
     method: 'POST',
     token: server.token,
@@ -1053,17 +1076,18 @@ test('durable add-on replay, unavailable resolution, pending requests and concur
     pending: extra.pendingToken,
     body: {},
   });
-  const collect = () =>
+  const collect = (staff: LoginResponse) =>
     fetch(`${base}/api/invoices`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${server.token}`,
+        Authorization: `Bearer ${staff.token}`,
         'Idempotency-Key': randomUUID(),
       },
       body: JSON.stringify({ orderId: updated.id, paymentMethod: 'CASH' }),
     });
-  const responses = await Promise.all([collect(), collect()]);
+  const collectors = [server, peer];
+  const responses = await Promise.all(collectors.map(collect));
   assert.equal(
     responses.filter((response) => response.status === 201).length,
     1,
@@ -1076,6 +1100,11 @@ test('durable add-on replay, unavailable resolution, pending requests and concur
     await runtime.prisma.invoice.count({ where: { orderId: updated.id } }),
     1,
   );
+  const invoice = await runtime.prisma.invoice.findFirstOrThrow({
+    where: { orderId: updated.id },
+  });
+  const winner = collectors[responses.findIndex((response) => response.status === 201)];
+  assert.equal(invoice.collectedByStaffId, winner.user.id);
   assert.equal(
     (
       await runtime.prisma.orderItem.findUniqueOrThrow({
