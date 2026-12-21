@@ -1,0 +1,97 @@
+# Checklist hoàn thiện G18 Coffee
+
+Xem [báo cáo rà soát](plan.md) để đối chiếu mã F01–F07. Làm từng việc theo thứ tự. Mỗi nhóm thay đổi API đi qua đặc tả và test theo `AGENTS.md` trước khi triển khai.
+
+## Mốc 1 — Chốt phạm vi và lấy lại đường chạy kiểm thử
+
+### 01. Xác nhận nghiệp vụ dùng để nghiệm thu
+
+- [x] Đối chiếu `QD-08–QD-11` với thay đổi ở `04410e6`. Ghi phương án dùng PA04 cho chốt chờ thu, tách hóa đơn, mở lại, món báo hết và báo cáo trong [kế hoạch](plan.md#quyết-định-nghiệm-thu-cho-task-01).
+- **Kiểm đạt** — Bảng có quy tắc, lý do và ca ảnh hưởng, gồm `TC-PC-02` và `TC-TT-02/03/07/08`. Người review chốt phương án bằng commit Task 01 trước khi chuyển sang Task 02.
+- **Điểm bắt đầu** — `docs/pa1_proposal.md`, `docs/pa3.md`, `docs/pa4.md` và lịch sử `04410e6`.
+
+### 02. Khôi phục lệnh test và ghi baseline
+
+- [ ] Kiểm tra các file bị xóa với nhóm và lịch sử `574a67c`. Khôi phục bộ test, runner và script tương ứng với phạm vi đã chốt. Đối chiếu dependency và lockfile. Giữ các assertion cũ làm bằng chứng lịch sử, có ghi nhận riêng khi tiêu chí đã đổi.
+- **Kiểm đạt** — `npm.cmd test`, `npm.cmd run test:integration` và `npm.cmd run test:e2e` chạy được trong môi trường test riêng. Ghi ca qua, ca đỏ và nguyên nhân. Có fixture hai phục vụ cùng vai trò, hai khách độc lập và ID được tạo trước khi dùng ở màn chi tiết.
+- **Điểm bắt đầu** — `package.json`, `apps/api/package.json`, `scripts/run-integration.mjs`, `apps/api/src/integration` và `tests/browser` trong lịch sử.
+
+### 03. Lập contract cho từng thay đổi
+
+- [ ] Tạo `docs/api/README.md` với xác thực, cấu trúc lỗi và bảng endpoint. Viết đặc tả từng resource, ví dụ chạy được và ca từ chối. Ưu tiên báo hết và hóa đơn, rồi thêm từng phần cho từ chối yêu cầu và tra cứu. Review và commit bản contract áp dụng trước prompt triển khai endpoint. Viết test HTTP theo contract trước phần triển khai backend.
+- **Kiểm đạt** — Mỗi request của lát cắt đang sửa có endpoint, quyền, dữ liệu, trạng thái, tác động lưu trữ, retry và ví dụ chạy được. Test đỏ đúng lý do trước triển khai với ca thiếu nghiệp vụ.
+- **Điểm bắt đầu** — `packages/contracts/src`, các router và `docs/API.md` trong lịch sử.
+
+**Kiểm ở cuối mốc 1** — Chạy typecheck/build, ghi các ca test đỏ và nguyên nhân, đối chiếu quyết định cho F01/F02.
+
+## Mốc 2 — Luồng đơn và tiền
+
+### 04. Xử lý món báo hết theo phạm vi đã duyệt — F02
+
+- [ ] Đồng bộ trạng thái dòng, lý do, tổng tiền, điều kiện thu và đóng lượt của khách, KDS và POS. Báo hết đưa món vào chờ xử lý. Khách xác nhận hủy rồi mới loại tiền, chọn món khác bắt đầu một thao tác đặt mới.
+- **Kiểm đạt** — Chạy `TC-PC-02` và `TC-KH-06` với một món đã giao và một món báo hết, cả từ chờ pha lẫn đang pha. Chốt tiền bị khóa đến khi khách xác nhận hủy. Kiểm số tiền và dấu vết trước và sau khi xác nhận.
+- **Điểm bắt đầu** — `shared/order-totals.ts`, `modules/service/service.ts`, `modules/billing/service.ts` và Menu/POS/KDS.
+
+### 05. Chốt chờ thu và mở lại — F01
+
+- [ ] Triển khai luồng chốt toàn bộ, xác nhận thu hoặc hủy hóa đơn chờ để mở lại. Hiển thị lý do khóa ngay cạnh thao tác gọi thêm, sửa và hủy món.
+- **Kiểm đạt** — Kiểm khi còn món chưa giao, khi đủ điều kiện, khi khách muốn gọi thêm và khi toàn món đã hủy. Đối chiếu trạng thái, số hóa đơn và tổng trước/sau.
+- **Điểm bắt đầu** — billing/service và router, schema Prisma, POS và Menu. Phụ thuộc 01–04.
+
+### 06. Thu theo món/số lượng và đối soát — F01
+
+- [ ] Chia thành ba commit nhỏ. Lưu phân bổ và chặn vượt số lượng chưa trả. Sau đó bổ sung thao tác chọn số lượng và thu đợt đầu, đợt cuối trên POS. Cuối cùng kiểm báo cáo theo thời điểm thu và lịch sử dữ liệu cũ.
+- **Kiểm đạt** — Kịch bản 95.000 ₫ thu 30.000 ₫ giữ bàn mở, thu nốt 65.000 ₫ đóng bàn, gửi lại cùng yêu cầu giữ nguyên khoản thu. Chạy ca hai phục vụ và kiểm ngày thu ở `TC-TT-03/07/08`, `TC-QT-02/07`.
+- **Điểm bắt đầu** — billing/service, Prisma, POS và reports. Phụ thuộc 05 và contract được duyệt.
+
+**Kiểm ở cuối mốc 2** — Chạy luồng QR tới doanh thu với một hoặc nhiều hóa đơn theo phạm vi đã duyệt. Lưu ID và số tiền mỗi bước.
+
+## Mốc 3 — Hoàn thiện thao tác theo vai trò
+
+### 07. Từ chối yêu cầu đầu có lý do — F03
+
+- [ ] Cho phục vụ nhập lý do và cho đúng khách nhận được kết quả từ chối. Phân biệt từ chối, khách tự hủy và hết hạn theo contract.
+- **Kiểm đạt** — `TC-TT-05` và `TC-KH-05` quan sát được kết quả đúng ở POS và khách, gồm reload và thời điểm duyệt/hủy đồng thời. Yêu cầu bị từ chối không tạo đơn chính thức hay xuất hiện trong KDS.
+- **Điểm bắt đầu** — POS, Menu và resource yêu cầu tạm. Phụ thuộc 03.
+
+### 08. Xác nhận giao và hỗ trợ hủy dòng — F04
+
+- [ ] Làm từng thao tác riêng. Hộp xác nhận giao hiển thị bàn, món và số lượng. Thêm nút phục vụ hỗ trợ hủy, có lý do và điều kiện trạng thái được giải thích tại chỗ.
+- **Kiểm đạt** — `TC-PC-01`, `TC-PC-05` và các nhánh `QD-07`. Đóng xác nhận giữ nguyên dữ liệu, giao hợp lệ cập nhật đúng dòng, hủy chỉ thực hiện lúc được phép. Kiểm nhật ký và tổng tiền.
+- **Điểm bắt đầu** — POS, dialog hiện có và service dòng món.
+
+### 09. Tìm đơn theo mã — F05
+
+- [ ] Bổ sung bộ lọc mã đơn vào contract và tra cứu quản lý. Giữ bộ lọc bàn, trạng thái, khoảng ngày và thao tác xem chi tiết.
+- **Kiểm đạt** — `TC-QT-06`. Tìm theo mã thực tế được tạo ở kịch bản, mở đúng chi tiết và đối chiếu món, giá, trạng thái, khoản thu. Mã không khớp hiển thị trạng thái rỗng.
+- **Điểm bắt đầu** — Admin và resource báo cáo. Phụ thuộc 03.
+
+**Kiểm ở cuối mốc 3** — Chạy một ca khách đặt mới, một ca phục vụ từ chối và một ca quản lý tìm lại đơn theo mã. Kiểm lại dữ liệu cả ở UI và backend.
+
+## Mốc 4 — Tải lại, khả năng tiếp cận và hồ sơ nộp
+
+### 10. Hoàn thiện đăng nhập và bảng Routes — F06
+
+- [ ] Thêm đích quay lại cho URL nội bộ hợp lệ, màn giải thích hết phiên và đường tiếp tục khi tài khoản thiếu quyền. Viết bảng URL, vai trò, API, seed và cách lấy ID động.
+- **Kiểm đạt** — Từng vai trò mở trực tiếp URL bảo vệ, đăng nhập, reload, Back/Forward, đăng xuất, hết phiên và mở route lạ. Kiểm thử định tuyến sau build.
+- **Điểm bắt đầu** — `App.tsx`, `lib/api.ts`, `Login.tsx` và README.
+
+### 11. Sửa trạng thái tải và form theo từng màn — F07
+
+- [ ] Bắt đầu với danh sách bàn ở Menu rồi đến các nguồn dữ liệu Admin. Hoàn thiện loading, empty, error và Retry. Làm từng form quản trị theo hợp đồng, hiển thị lỗi cạnh trường bằng liên kết hỗ trợ truy cập, giữ giá trị đã nhập và khóa submit đang chờ.
+- **Kiểm đạt** — Thử lỗi rồi khôi phục, slow, empty, dữ liệu biên và bấm hai lần. Retry thành công cập nhật ngay, lỗi cũ và phản hồi cũ không ghi đè dữ liệu mới.
+- **Điểm bắt đầu** — `Menu.tsx`, `Admin.tsx`, `lib/hooks.ts` và `lib/api.ts`.
+
+### 12. Nghiệm thu giao diện ở ba độ rộng
+
+- [ ] Kiểm các route và trạng thái có dữ liệu ở 360, 768 và 1280 CSS px, với nội dung dài, bảng, giỏ, dialog, lỗi và trạng thái bị khóa. Kiểm đích liên kết thật cho điều hướng khu vực, focus, phím Tab/Shift+Tab/Enter/Space, chiều cao vùng bấm và tương phản. Ghi nguồn logo/font và kiểm HTML render cùng Console/Network.
+- **Kiểm đạt** — Có bảng route và độ rộng cùng ảnh hoặc số đo, trường hợp bảng cuộn riêng có hướng dẫn rõ. Chạy qua thao tác chính bằng bàn phím. Ghi lỗi và kiểm lại sau khi sửa.
+- **Điểm bắt đầu** — `App.tsx`, CSS chung và từng màn có lỗi.
+
+### 13. Chạy đủ PA04 trên gói sạch
+
+- [ ] Chạy các case theo bộ yêu cầu đã duyệt. Ghi Actual Output và kết quả thực sự theo mã, phiên bản, seed, người/ngày và bằng chứng. Tạo gói từ commit bàn giao, cài bằng lockfile, tạo DB trống, chạy migration và seed, build, mở gói bằng đúng chế độ nộp/demo. Kiểm persistence sau restart và cấu hình HTTPS nếu có bản công khai.
+- **Kiểm đạt** — 27 mã ca hiện tại được đối chiếu hoặc có ánh xạ sang bộ đã duyệt. Các ca lõi và phân quyền có kết quả thực. README có lệnh cài/test/build/start, cấu hình, vai trò và URL. Verify lại đúng gói và SHA đã nộp.
+- **Điểm bắt đầu** — PA04, README và hợp đồng API.
+
+**Kiểm ở cuối mốc 4** — Chỉ đánh dấu đạt theo bằng chứng có thể mở hoặc chạy lại từ bản bàn giao.
