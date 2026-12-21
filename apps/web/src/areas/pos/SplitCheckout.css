@@ -1,0 +1,57 @@
+.pos-split-checkout {
+  margin-block: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+
+.pos-split-checkout summary {
+  min-block-size: 44px;
+  align-content: center;
+  padding-inline: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pos-split-checkout fieldset {
+  min-inline-size: 0;
+  border: 0;
+  margin: 0;
+  padding: 0 0.75rem 0.75rem;
+}
+
+.pos-split-checkout > p {
+  margin: 0 0.75rem 0.75rem;
+}
+
+.pos-split-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5rem;
+  align-items: center;
+  column-gap: 0.75rem;
+  margin-block: 0.5rem;
+}
+
+.pos-split-row input {
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: 44px;
+}
+
+.pos-split-row small {
+  grid-column: 1 / -1;
+}
+
+.pos-split-row input[aria-invalid='true'] + small {
+  color: var(--red);
+}
+
+.pos-split-checkout button {
+  min-block-size: 44px;
+}
+
+.pos-pending-lines {
+  padding-inline-start: 1.25rem;
+  overflow-wrap: anywhere;
+}

@@ -89,7 +89,7 @@ Khi chuyển luồng thu, cập nhật các fixture baseline đang gọi API thu
 
 - [x] Viết test HTTP theo [contract hóa đơn](../docs/api/billing.md) và xác nhận RED trên `21837c8`. Các ca `TC-TT-03/07/08` kiểm thu riêng 30.000 ₫ rồi thu nốt 65.000 ₫, từ chối phân bổ sai, hai phục vụ tách đồng thời và gửi lại cùng mã với thứ tự dòng khác.
 - [x] Triển khai API chốt và thu theo phân bổ từ phần đã giao. Chặn vượt số lượng chưa trả và chỉ đóng lượt sau khi thu đủ.
-- [ ] Bổ sung thao tác chọn số lượng và thu đợt đầu, đợt cuối trên POS.
+- [x] Bổ sung thao tác chọn số lượng và thu đợt đầu, đợt cuối trên POS.
 - [ ] Kiểm báo cáo theo thời điểm thu và lịch sử dữ liệu cũ.
 - **Kiểm đạt** — Kịch bản 95.000 ₫ thu 30.000 ₫ giữ bàn mở, thu nốt 65.000 ₫ đóng bàn, gửi lại cùng yêu cầu giữ nguyên khoản thu. Chạy ca hai phục vụ và kiểm ngày thu ở `TC-TT-03/07/08`, `TC-QT-02/07`.
 - **Điểm bắt đầu** — billing/service, Prisma, POS và reports. Phụ thuộc 05 và contract được duyệt.
@@ -99,6 +99,8 @@ Khi chuyển luồng thu, cập nhật các fixture baseline đang gọi API thu
 Ca hồi quy chốt toàn bộ trong `full-flow.test.ts` tiếp tục kiểm HTTP 400 bằng số lượng phân bổ `0`. Theo contract Task 06, phân bổ `1` cho dòng đã giao và còn số lượng chưa thu là hợp lệ.
 
 Sau khi triển khai API, `npm.cmd run test:e2e` qua 27 ca HTTP trên PostgreSQL và Redis cô lập và 11 ca Chromium. Đơn 95.000 ₫ giữ bàn mở sau khi thu 30.000 ₫ và đóng sau khi thu nốt 65.000 ₫. Gửi lại cùng yêu cầu giữ nguyên khoản thu. Khi hai phục vụ cùng tách một ly, chỉ một hóa đơn chờ được tạo. `npm.cmd run typecheck`, `npm.cmd test` (43 ca) và `npm.cmd run build` đều thành công.
+
+Sau khi nối POS, `npm.cmd run test:e2e` qua 27 ca HTTP và 12 ca Chromium. Ca `QR-B05` chọn số lượng bằng form, đối chiếu hóa đơn riêng sau khi ngắt phản hồi chốt, hủy và chốt lại, thu 30.000 ₫ khi món khác đang pha, chặn chọn quá số lượng còn lại rồi thu nốt 65.000 ₫ và mở lịch sử hai khoản. Form tách đã thử Space, Tab và Shift+Tab, vùng nhập cao ít nhất 44 px và trang không cuộn ngang tại 320, 360, 768, 1024, 1280 và 1440 CSS px. [Ca Chromium Task 06](../tests/browser/service-flow.spec.ts#L413)
 
 **Kiểm ở cuối mốc 2** — Chạy luồng QR tới doanh thu với một hoặc nhiều hóa đơn theo phạm vi đã duyệt. Lưu ID và số tiền mỗi bước.
 
@@ -135,6 +137,7 @@ Sau khi triển khai API, `npm.cmd run test:e2e` qua 27 ca HTTP trên PostgreSQL
 ### 11. Sửa trạng thái tải và form theo từng màn — F07
 
 - [ ] Bắt đầu với danh sách bàn ở Menu rồi đến các nguồn dữ liệu Admin. Hoàn thiện loading, empty, error và Retry. Làm từng form quản trị theo hợp đồng, hiển thị lỗi cạnh trường bằng liên kết hỗ trợ truy cập, giữ giá trị đã nhập và khóa submit đang chờ.
+- [ ] Kiểm form thêm món khi danh mục tải chậm. Khi mở form trước lúc danh mục trả về, ô Nhóm món có thể hiển thị lựa chọn đầu tiên nhưng request gửi `categoryId` rỗng và nhận 400. Ca hồi quy hiện chọn Nhóm món rõ ràng để kiểm luồng lưu và chỉnh sửa.
 - **Kiểm đạt** — Thử lỗi rồi khôi phục, slow, empty, dữ liệu biên và bấm hai lần. Retry thành công cập nhật ngay, lỗi cũ và phản hồi cũ không ghi đè dữ liệu mới.
 - **Điểm bắt đầu** — `Menu.tsx`, `Admin.tsx`, `lib/hooks.ts` và `lib/api.ts`.
 

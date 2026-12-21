@@ -183,6 +183,7 @@ test('route guards and admin create/edit forms', async ({
     await form.getByLabel('Mã', { exact: true }).fill('UI-TEST');
     await form.getByLabel('Tên', { exact: true }).fill('Món kiểm thử UI');
     await form.getByLabel('Giá bán (VND)').fill('22000');
+    await form.getByLabel('Nhóm món').selectOption({ label: 'Trà trái cây' });
     await form.getByRole('button', { name: 'Lưu', exact: true }).click();
     await expect(
       page.getByRole('cell', { name: 'Món kiểm thử UI UI-TEST' }),
@@ -406,5 +407,189 @@ test('failed credential writes leave no stored passwords and temporary auth-chec
     ).toBe(true);
   } finally {
     await context.close();
+  }
+});
+
+test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the remaining balance', async ({
+  browser,
+  baseURL,
+}) => {
+  const contexts = await Promise.all(
+    Array.from({ length: 3 }, () => browser.newContext({ baseURL })),
+  );
+  const [customer, pos, kds] = await Promise.all(
+    contexts.map((context) => context.newPage()),
+  );
+  const errors: string[] = [];
+  for (const page of [customer, pos, kds])
+    page.on('pageerror', (error) => errors.push(error.message));
+  try {
+    await customer.goto('/menu?qr=QR-B05');
+    await customer
+      .getByRole('button', { name: 'Thêm Cà phê sữa', exact: true })
+      .click({ clickCount: 2 });
+    await customer
+      .getByRole('button', { name: 'Thêm Trà đào', exact: true })
+      .click();
+    await customer.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await login(pos, '/pos', 'server', 'Server@123');
+    await pos
+      .locator('article')
+      .filter({ hasText: 'B05' })
+      .getByRole('button', { name: 'Duyệt yêu cầu' })
+      .click();
+    await expect(
+      customer.getByRole('heading', { name: 'Đơn hàng của bạn · B05' }),
+    ).toBeVisible();
+    const tableOrder = pos.getByRole('button', { name: /^B05 / });
+    await tableOrder.click();
+    await login(kds, '/kds', 'barista', 'Barista@123');
+    const coffee = kds
+      .locator('article')
+      .filter({ hasText: 'B05' })
+      .filter({ hasText: 'Cà phê sữa' });
+    const tea = kds
+      .locator('article')
+      .filter({ hasText: 'B05' })
+      .filter({ hasText: 'Trà đào' });
+    await coffee.getByRole('button', { name: 'Bắt đầu pha' }).click();
+    await tea.getByRole('button', { name: 'Bắt đầu pha' }).click();
+    await coffee.getByRole('button', { name: 'Pha xong' }).click();
+    await pos.getByRole('button', { name: 'Xác nhận giao' }).click();
+
+    const full = pos.getByRole('button', { name: 'Chốt hóa đơn', exact: true });
+    const split = pos.getByText('Tách hóa đơn', { exact: true });
+    const quantity = pos.getByRole('spinbutton', {
+      name: 'Số lượng thu · Cà phê sữa',
+    });
+    const create = pos.getByRole('button', { name: 'Tạo hóa đơn riêng' });
+    const confirm = pos.getByRole('button', {
+      name: 'Xác nhận đã thu',
+      exact: true,
+    });
+    await expect(full).toBeDisabled();
+    await expect(full).toHaveAccessibleDescription(
+      'Chốt toàn bộ sau khi giao đủ món.',
+    );
+    await pos.bringToFront();
+    await split.focus();
+    await pos.keyboard.press('Space');
+    await expect(quantity).toBeEnabled();
+    await pos.keyboard.press('Tab');
+    await expect(quantity).toBeFocused();
+    await pos.keyboard.press('Shift+Tab');
+    await expect(split).toBeFocused();
+    await expect(
+      pos.getByRole('spinbutton', { name: 'Số lượng thu · Trà đào' }),
+    ).toHaveCount(0);
+    await expect(create).toBeDisabled();
+    await quantity.fill('1');
+    await expect(
+      pos.getByText('Thu riêng 30.000 ₫', { exact: true }),
+    ).toBeVisible();
+    for (const width of [320, 360, 768, 1024, 1280, 1440]) {
+      await pos.setViewportSize({ width, height: 844 });
+      await expect(create).toBeEnabled();
+      expect(
+        await pos.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      expect((await quantity.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+
+    const checkoutApi = /\/api\/orders\/[^/]+\/invoices$/;
+    await pos.route(checkoutApi, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      expect((await route.fetch()).status()).toBe(201);
+      await route.abort('connectionreset');
+    });
+    await create.click();
+    const locked = customer.getByText('Đơn đang chờ thanh toán.', {
+      exact: false,
+    });
+    await expect(locked).toBeVisible();
+    await pos.unroute(checkoutApi);
+    await pos.reload();
+    await tableOrder.click();
+    const pendingLines = pos.getByRole('list', {
+      name: 'Món trong hóa đơn chờ',
+    });
+    await expect(
+      pendingLines.getByText('Cà phê sữa × 1 · 30.000 ₫'),
+    ).toBeVisible();
+    await pos
+      .getByRole('button', { name: 'Hủy hóa đơn chờ', exact: true })
+      .click();
+    await pos.getByLabel('Lý do hủy hóa đơn').fill('Chốt lại một ly');
+    await pos
+      .getByRole('button', { name: 'Xác nhận hủy hóa đơn', exact: true })
+      .click();
+    await expect(locked).toHaveCount(0);
+    await split.click();
+    await quantity.fill('1');
+    await create.click();
+    await expect(
+      pendingLines.getByText('Cà phê sữa × 1 · 30.000 ₫'),
+    ).toBeVisible();
+    await confirm.click();
+    const receipt = pos.getByRole('region', { name: 'Hóa đơn đã thu' });
+    await expect(
+      receipt.getByText('Đã thu hóa đơn', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      receipt.getByText('Tổng đã thu 30.000 ₫ · Còn lại 65.000 ₫', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(tableOrder).toBeVisible();
+    await expect(
+      customer.getByText('Đang pha chế', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      customer.getByText(
+        'Tổng: 95.000 ₫ · Đã trả: 30.000 ₫ · Còn lại: 65.000 ₫',
+      ),
+    ).toBeVisible();
+
+    await split.click();
+    await expect(quantity).toHaveAttribute('max', '1');
+    await quantity.fill('2');
+    await expect(quantity).toHaveAttribute('aria-invalid', 'true');
+    await expect(quantity).toHaveAccessibleDescription(
+      'Nhập số nguyên từ 0 đến 1.',
+    );
+    await expect(create).toBeDisabled();
+    await tea.getByRole('button', { name: 'Pha xong' }).click();
+    await pos.getByRole('button', { name: 'Xác nhận giao' }).click();
+    await full.click();
+    await expect(pendingLines.getByRole('listitem')).toHaveCount(2);
+    await expect(
+      pos.getByText('Hóa đơn chờ thu 65.000 ₫.', { exact: true }),
+    ).toBeVisible();
+    await pos.getByLabel('Phương thức').selectOption('BANK_TRANSFER');
+    await pos.route(checkoutApi, (route) =>
+      route.request().method() === 'GET'
+        ? route.abort('failed')
+        : route.continue(),
+    );
+    await confirm.click();
+    await expect(tableOrder).toHaveCount(0);
+    await expect(
+      customer.getByText('Lượt phục vụ đã kết thúc.', { exact: false }),
+    ).toBeVisible();
+    await expect(
+      receipt.getByText('Đã thanh toán đủ', { exact: true }),
+    ).toBeVisible();
+    await pos.unroute(checkoutApi);
+    await receipt.getByRole('button', { name: 'Xem lịch sử hóa đơn' }).click();
+    await expect(receipt.getByRole('article')).toHaveCount(2);
+    await expect(
+      receipt.getByText('Đã thu: 30.000 ₫', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      receipt.getByText('Đã thu: 65.000 ₫', { exact: true }),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
   }
 });

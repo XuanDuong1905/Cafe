@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type {
   CreateInvoiceResponse,
+  InvoiceAllocationInput,
   InvoiceCancellationResponse,
   InvoiceCheckoutResponse,
   OrderInvoicesResponse,
@@ -19,6 +20,17 @@ import {
 } from '../../lib/api';
 import { useAction, useResource } from '../../lib/hooks';
 import { useRealtime } from '../../lib/socket';
+import { SplitCheckout } from './SplitCheckout';
+
+function checkoutBody(allocations?: InvoiceAllocationInput[]) {
+  if (!allocations) return '{}';
+  return JSON.stringify({
+    allocations: allocations
+      .map(({ orderItemId, quantity }) => ({ orderItemId, quantity }))
+      .sort((a, b) => a.orderItemId.localeCompare(b.orderItemId)),
+  });
+}
+
 interface PaymentAttempt {
   orderId: string;
   invoiceId?: string;
@@ -71,7 +83,9 @@ export function POS() {
         )
           return false;
         if (
-          result.cancelledInvoices.some((invoice) => invoice.id === value.invoiceId)
+          result.cancelledInvoices.some(
+            (invoice) => invoice.id === value.invoiceId,
+          )
         ) {
           setInvoices(result);
           setRecoveryError('');
@@ -104,7 +118,8 @@ export function POS() {
   }, [recoverInvoice]);
   const live = useRealtime({ room: 'pos' }, () => {
     void resource.reload();
-    if (attempt?.status === 'pending') void recoverInvoice(attempt);
+    if (!action.busy && attempt?.status === 'pending')
+      void recoverInvoice(attempt);
   });
   const [selected, setSelected] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('CASH');
@@ -139,7 +154,13 @@ export function POS() {
     void apiRequest<OrderInvoicesResponse>(path).then(
       (history) => {
         if (!current) return;
-        if (history.pendingInvoice) clearStaffIntent(path, '{}');
+        if (history.pendingInvoice) {
+          clearStaffIntent(path, '{}');
+          clearStaffIntent(
+            path,
+            checkoutBody(history.pendingInvoice.allocations),
+          );
+        }
         setCheckoutInvoice(history.pendingInvoice);
       },
       (error: unknown) => {
@@ -151,19 +172,28 @@ export function POS() {
     };
   }, [checkoutOrderId, checkoutRetry]);
   const pendingCancellationId = useId();
-  const hasUnresolvedItems = order?.items.some(
-    (item) => item.status === 'UNAVAILABLE',
+  const pendingDeliveryId = useId();
+  const hasUnresolvedItems =
+    order?.items.some((item) => item.status === 'UNAVAILABLE') ?? false;
+  const checkoutBlocked =
+    action.busy ||
+    attempt?.status === 'pending' ||
+    order?.status !== 'OPEN' ||
+    hasUnresolvedItems ||
+    order.remainingVnd <= 0;
+  const allItemsServed = order?.items.every(
+    (item) => item.status === 'CANCELLED' || item.status === 'SERVED',
   );
   const mutate = (path: string, body: object = {}) =>
     action.run(() =>
       apiRequest(path, { method: 'POST', body: JSON.stringify(body) }),
     );
-  const checkout = (orderId: string) =>
+  const checkout = (orderId: string, allocations?: InvoiceAllocationInput[]) =>
     action.run(async () => {
       setCheckoutInvoice(null);
       const result = await apiRequest<InvoiceCheckoutResponse>(
         `/api/orders/${orderId}/invoices`,
-        { method: 'POST', body: '{}' },
+        { method: 'POST', body: checkoutBody(allocations) },
       );
       setCheckoutInvoice(result.invoice);
     }, 'Hóa đơn đang chờ thu.');
@@ -230,6 +260,18 @@ export function POS() {
         throw error;
       }
     }, 'Đã ghi nhận thanh toán.');
+  const showInvoices = (orderId: string) =>
+    action.run(async () => {
+      setInvoices(
+        await apiRequest<OrderInvoicesResponse>(
+          `/api/orders/${orderId}/invoices`,
+        ),
+      );
+    }, 'Đã tải hóa đơn.');
+  const hasMoreReceipts =
+    invoices &&
+    invoices.paidVnd >
+      invoices.invoices.reduce((total, invoice) => total + invoice.totalVnd, 0);
   return (
     <div className="pos-workspace live-pos">
       <div className="page-heading">
@@ -430,14 +472,46 @@ export function POS() {
                     : 'Đơn đang chờ thanh toán.'}
                 </p>
               )}
+              {pendingInvoice && (
+                <ul
+                  className="pos-pending-lines"
+                  aria-label="Món trong hóa đơn chờ"
+                >
+                  {pendingInvoice.allocations.map((line) => (
+                    <li key={line.id}>
+                      {line.itemName} × {line.quantity} ·{' '}
+                      {money(line.lineTotalVnd)}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {checkoutOrderId && checkoutError && (
                 <div role="alert" className="notice error">
                   <p>{checkoutError}</p>
-                  <button onClick={() => setCheckoutRetry((count) => count + 1)}>
+                  <button
+                    onClick={() => setCheckoutRetry((count) => count + 1)}
+                  >
                     Thử tải lại hóa đơn chờ
                   </button>
                 </div>
               )}
+              {order.status === 'OPEN' && order.remainingVnd > 0 && (
+                <SplitCheckout
+                  key={order.id}
+                  order={order}
+                  disabled={checkoutBlocked}
+                  onCheckout={(allocations) =>
+                    void checkout(order.id, allocations)
+                  }
+                />
+              )}
+              {order.status === 'OPEN' &&
+                !hasUnresolvedItems &&
+                !allItemsServed && (
+                  <p id={pendingDeliveryId} className="pos-slip-hint">
+                    Chốt toàn bộ sau khi giao đủ món.
+                  </p>
+                )}
               <div className="payment-controls">
                 <label>
                   Phương thức
@@ -454,18 +528,13 @@ export function POS() {
                 <button
                   className="primary-button pos-btn primary"
                   aria-describedby={
-                    hasUnresolvedItems ? pendingCancellationId : undefined
+                    hasUnresolvedItems
+                      ? pendingCancellationId
+                      : order.status === 'OPEN' && !allItemsServed
+                        ? pendingDeliveryId
+                        : undefined
                   }
-                  disabled={
-                    action.busy ||
-                    attempt?.status === 'pending' ||
-                    order.status !== 'OPEN' ||
-                    order.remainingVnd <= 0 ||
-                    order.items.some(
-                      (item) =>
-                        item.status !== 'CANCELLED' && item.status !== 'SERVED',
-                    )
-                  }
+                  disabled={checkoutBlocked || !allItemsServed}
                   onClick={() => void checkout(order.id)}
                 >
                   Chốt hóa đơn
@@ -518,17 +587,7 @@ export function POS() {
                 </button>
                 <button
                   disabled={action.busy}
-                  onClick={() =>
-                    void action.run(
-                      async () =>
-                        setInvoices(
-                          await apiRequest<OrderInvoicesResponse>(
-                            `/api/orders/${order.id}/invoices`,
-                          ),
-                        ),
-                      'Đã tải hóa đơn.',
-                    )
-                  }
+                  onClick={() => void showInvoices(order.id)}
                 >
                   Xem hóa đơn
                 </button>
@@ -573,6 +632,14 @@ export function POS() {
           <div className="page-heading">
             <h2>Hóa đơn đã thu</h2>
             <div className="inline-actions">
+              {hasMoreReceipts && (
+                <button
+                  disabled={action.busy}
+                  onClick={() => void showInvoices(invoices.orderId)}
+                >
+                  Xem lịch sử hóa đơn
+                </button>
+              )}
               <button
                 disabled={!invoices.invoices.length}
                 onClick={() => window.print()}
@@ -591,6 +658,12 @@ export function POS() {
           </div>
           {invoices.invoices.length === 0 && (
             <p>Đơn này chưa có hóa đơn thanh toán.</p>
+          )}
+          {invoices.remainingVnd > 0 && (
+            <p>
+              Tổng đã thu {money(invoices.paidVnd)} · Còn lại{' '}
+              {money(invoices.remainingVnd)}
+            </p>
           )}
           {invoices.cancelledInvoices.map((invoice) => (
             <p key={invoice.id}>
@@ -632,6 +705,7 @@ export function POS() {
               <strong>
                 Đã thu: {money(invoice.receipt?.totalVnd ?? invoice.totalVnd)}
               </strong>
+              {invoice.receipt && <p>{invoice.receipt.statusLabel}</p>}
             </article>
           ))}
         </section>
