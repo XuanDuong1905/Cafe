@@ -71,13 +71,19 @@ Các lệnh chấm ở trên dùng Node `24.16.0`, npm `11.13.0` và trình duy�
 ### 05. Chốt chờ thu và mở lại — F01
 
 - [x] Viết test HTTP theo [contract hóa đơn](../docs/api/billing.md) và xác nhận RED trên `c525c9e`. Các ca kiểm chốt khi chưa giao đủ, món báo hết, khóa sửa đơn, hủy chốt, chốt đồng thời, xác nhận thu lặp và chặn khoản thu mới qua API cũ.
-- [ ] Triển khai luồng chốt toàn bộ, xác nhận thu hoặc hủy hóa đơn chờ để mở lại. Hiển thị lý do khóa ngay cạnh thao tác gọi thêm, sửa và hủy món.
+- [x] Triển khai luồng chốt toàn bộ, xác nhận thu hoặc hủy hóa đơn chờ để mở lại. Hiển thị lý do khóa ngay cạnh thao tác gọi thêm, sửa và hủy món.
 - **Kiểm đạt** — Kiểm khi còn món chưa giao, khi đủ điều kiện, khi khách muốn gọi thêm và khi toàn món đã hủy. Đối chiếu trạng thái, số hóa đơn và tổng trước/sau.
 - **Điểm bắt đầu** — billing/service và router, schema Prisma, POS và Menu. Phụ thuộc 01–04.
 
 `npm.cmd test` qua 43/43. `npm.cmd run test:integration` chạy với PostgreSQL và Redis cô lập, có 17 ca qua và 6 ca RED. Năm ca chạm bước chốt nhận 404 từ `POST /orders/:orderId/invoices` do endpoint chưa được triển khai. Ca còn lại nhận 201 từ `POST /invoices` cho khoản thu mới, trong khi contract Task 05 yêu cầu 409 `PAYMENT_CONFIRMATION_REQUIRED`. [Test Task 05](../apps/api/src/integration/review-regressions.test.ts)
 
 Khi chuyển luồng thu, cập nhật các fixture baseline đang gọi API thu một bước sang chốt và xác nhận. Các kiểm tra tổng tiền, snapshot phiếu, retry, phân quyền và đóng lượt vẫn là tiêu chí nghiệm thu.
+
+#### Kết quả sau triển khai
+
+- `npm.cmd test` qua 43/43. `npm.cmd run test:e2e` qua 23/23 ca HTTP và 11/11 ca Chromium. `npm.cmd run typecheck` và `npm.cmd run build` đều thành công.
+- Sáu ca HTTP RED của Task 05 đã qua với migration `20261221000100_invoice_checkout` trên PostgreSQL và Redis cô lập. Đơn 95.000 ₫ giữ số đã thu bằng 0 khi chốt và khi hủy hóa đơn chờ. Sau khi hủy, khách gọi thêm trên cùng đơn. Khi xác nhận đủ tiền, bàn được giải phóng và thử lại cùng yêu cầu chỉ trả về một khoản thu. Ca `QD-08` đọc và phát lại phiếu cũ theo đúng tổng tiền và mã hóa đơn.
+- Chromium đi từ bàn `QR-B03` qua giao món, ngắt phản hồi chốt sau khi máy chủ đã lưu, tải lại POS và mở được hóa đơn chờ. Trang khách và POS không cuộn ngang ở 360, 768 và 1280 CSS px trong trạng thái chờ thu. POS hủy có lý do, chốt lại, xác nhận thu và in phiếu. Trên `QR-B04`, món hủy hết vẫn đóng lượt mà không thu tiền.
 
 ### 06. Thu theo món/số lượng và đối soát — F01
 

@@ -12,9 +12,7 @@ import type {
   AccountDto,
   CategoryDto,
   MenuItem,
-  OrderDto,
   OrderDetailResponse,
-  OrderInvoicesResponse,
   OrdersReportResponse,
   RevenueReportResponse,
   TableDto,
@@ -96,10 +94,7 @@ export function Admin() {
   };
   const action = useAction(reload);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [details, setDetails] = useState<{
-    order: OrderDto;
-    invoices: OrderInvoicesResponse;
-  } | null>(null);
+  const [details, setDetails] = useState<OrderDetailResponse | null>(null);
   const [search, setSearch] = useState('');
   const newEditor = (entity: Entity) =>
     setEditor({
@@ -589,16 +584,7 @@ export function Admin() {
                             const order = await apiRequest<OrderDetailResponse>(
                               `/api/reports/orders/${item.id}`,
                             );
-                            setDetails({
-                              order,
-                              invoices: {
-                                orderId: order.id,
-                                totalVnd: order.totalVnd,
-                                paidVnd: order.paidVnd,
-                                remainingVnd: order.remainingVnd,
-                                invoices: order.invoices,
-                              },
-                            });
+                            setDetails(order);
                           }, 'Đã tải chi tiết đơn.')
                         }
                       >
@@ -781,16 +767,16 @@ export function Admin() {
         {details && (
           <Modal titleId="detail-title" onClose={() => setDetails(null)}>
             <h2 id="detail-title">
-              {details.order.tableCode} · {details.order.id}
+              {details.tableCode} · {details.id}
             </h2>
-            {details.order.items.map((item) => (
+            {details.items.map((item) => (
               <p key={item.id}>
                 {item.name} × {item.quantity} · {item.status} ·{' '}
                 {money(item.unitPriceVnd)}
               </p>
             ))}
             <h3>Hóa đơn</h3>
-            {details.invoices.invoices.map((invoice) => (
+            {details.invoices.map((invoice) => (
               <div key={invoice.id}>
                 <p>
                   {invoice.id} · {invoice.paymentMethod} ·{' '}

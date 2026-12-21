@@ -71,6 +71,21 @@ type ApiOptions = RequestInit & {
   sessionToken?: string;
   pendingToken?: string;
 };
+
+function intentStorageKey(
+  path: string,
+  body: RequestInit['body'],
+  owner: string,
+) {
+  return `cafe:intent:${path}:${owner}:${body || ''}`;
+}
+
+export function clearStaffIntent(path: string, body: string) {
+  sessionStorage.removeItem(
+    intentStorageKey(path, body, getStaff()?.id || 'staff'),
+  );
+}
+
 export async function apiRequest<T>(
   path: string,
   options: ApiOptions = {},
@@ -85,10 +100,14 @@ export async function apiRequest<T>(
   if (pendingToken) headers.set('x-pending-token', pendingToken);
   const keepIntent =
     init.method?.toUpperCase() === 'POST' &&
-    /^\/api\/(?:invoices|orders(?:\/[^/]+\/(?:items|approve))?)$/.test(path) &&
+    /^\/api\/(?:invoices(?:\/[^/]+\/(?:confirm|cancel))?|orders(?:\/[^/]+\/(?:items|approve|invoices))?)$/.test(path) &&
     !headers.has('Idempotency-Key');
   // Retain the same key after transport/5xx errors, including reloads; clear after a definitive response.
-  const intent = `cafe:intent:${path}:${customer ? sessionToken || pendingToken || 'guest' : getStaff()?.id || 'staff'}:${init.body || ''}`;
+  const intent = intentStorageKey(
+    path,
+    init.body,
+    customer ? sessionToken || pendingToken || 'guest' : getStaff()?.id || 'staff',
+  );
   if (keepIntent) {
     const key = sessionStorage.getItem(intent) || createRequestKey();
     sessionStorage.setItem(intent, key);

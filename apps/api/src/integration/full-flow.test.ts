@@ -5,6 +5,7 @@ import { io, type Socket } from 'socket.io-client';
 import type {
   ApproveOrderResponse,
   CreateInvoiceResponse,
+  InvoiceCheckoutResponse,
   CreateOrderResponse,
   KdsQueueResponse,
   LoginResponse,
@@ -65,6 +66,12 @@ async function request<T>(
   );
   return text ? (JSON.parse(text) as T) : (undefined as T);
 }
+function startCheckout(orderId: string, token: string) {
+  return request<InvoiceCheckoutResponse>(`/orders/${orderId}/invoices`, {
+    method: 'POST', token, body: {}, key: randomUUID(), status: 201,
+  });
+}
+
 async function socket(token?: string) {
   const client = io(base, {
     auth: token ? { token } : {},
@@ -265,10 +272,11 @@ test('backend handoff: remember login, catalog flags, separate notes, confirmed 
       session: approved.sessionToken,
     });
     assert.equal(current.totalVnd, 46000);
-    await request('/invoices', {
+    await request(`/orders/${orderId}/invoices`, {
       method: 'POST',
       token: login.accessToken,
-      body: { orderId, paymentMethod: 'CASH' },
+      body: {},
+      key: randomUUID(),
       status: 409,
     });
     for (const status of ['PREPARING', 'READY'])
@@ -287,14 +295,16 @@ test('backend handoff: remember login, catalog flags, separate notes, confirmed 
       session: approved.sessionToken,
       body: { cancel: true },
     });
-    const body = { orderId, paymentMethod: 'CASH' };
+    const checkout = await startCheckout(orderId, login.accessToken);
+    const confirmPath = `/invoices/${checkout.invoice.id}/confirm`;
+    const body = { paymentMethod: 'CASH' };
     const key = randomUUID();
-    const paid = await request<CreateInvoiceResponse>('/invoices', {
+    const paid = await request<CreateInvoiceResponse>(confirmPath, {
       method: 'POST',
       token: login.accessToken,
       body,
       key,
-      status: 201,
+      status: 200,
     });
     assert.equal(paid.closedSession, true);
     assert.equal(paid.receipt.cashierName, 'Snapshot cashier');
@@ -337,12 +347,12 @@ test('backend handoff: remember login, catalog flags, separate notes, confirmed 
       where: { id: table.id },
       data: { name: 'Renamed table' },
     });
-    const replay = await request<CreateInvoiceResponse>('/invoices', {
+    const replay = await request<CreateInvoiceResponse>(confirmPath, {
       method: 'POST',
       token: login.accessToken,
       body,
       key,
-      status: 201,
+      status: 200,
     });
     assert.deepEqual(replay.receipt, paid.receipt);
     const history = await request<OrderInvoicesResponse>(
@@ -553,10 +563,12 @@ test('QR → pending → approved → KDS → served → full payment → close 
     true,
   );
   const item = approved.order.items[0];
-  await request('/invoices', {
+  const checkoutPath = `/orders/${approved.order.id}/invoices`;
+  await request(checkoutPath, {
     method: 'POST',
     token: server.token,
-    body: { orderId: approved.order.id, paymentMethod: 'CASH' },
+    body: {},
+    key: randomUUID(),
     status: 409,
   });
   await request(`/order-items/${item.id}/status`, {
@@ -575,59 +587,56 @@ test('QR → pending → approved → KDS → served → full payment → close 
     body: {},
   });
   const invoiceKey = randomUUID();
-  const invoiceBody = {
-    orderId: approved.order.id,
-    paymentMethod: 'CASH',
-    allocations: [{ orderItemId: item.id, quantity: 2 }],
-  };
-  await request('/invoices', {
+  const invoiceBody = { paymentMethod: 'CASH' };
+  await request(checkoutPath, {
     method: 'POST',
     token: server.token,
     body: {
-      ...invoiceBody,
       allocations: [{ orderItemId: item.id, quantity: 1 }],
     },
     key: randomUUID(),
     status: 400,
   });
-  const partial = await request<CreateInvoiceResponse>('/invoices', {
+  const checkout = await startCheckout(approved.order.id, server.token);
+  const confirmPath = `/invoices/${checkout.invoice.id}/confirm`;
+  const paid = await request<CreateInvoiceResponse>(confirmPath, {
     method: 'POST',
     token: server.token,
     body: invoiceBody,
     key: invoiceKey,
-    status: 201,
+    status: 200,
   });
-  assert.equal(partial.closedSession, true);
-  assert.equal(partial.order.remainingVnd, 0);
-  assert.equal(partial.receipt.totalVnd, dish.priceVnd * 2);
-  assert.equal(partial.receipt.cashierName, server.user.fullName);
-  const duplicate = await request<CreateInvoiceResponse>('/invoices', {
+  assert.equal(paid.closedSession, true);
+  assert.equal(paid.order.remainingVnd, 0);
+  assert.equal(paid.receipt.totalVnd, dish.priceVnd * 2);
+  assert.equal(paid.receipt.cashierName, server.user.fullName);
+  const duplicate = await request<CreateInvoiceResponse>(confirmPath, {
     method: 'POST',
     token: server.token,
     body: invoiceBody,
     key: invoiceKey,
-    status: 201,
+    status: 200,
   });
-  assert.equal(duplicate.invoice.id, partial.invoice.id);
-  const final = partial;
+  assert.equal(duplicate.invoice.id, paid.invoice.id);
+  const final = paid;
   assert.equal(final.closedSession, true);
   assert.equal(final.table.status, 'EMPTY');
   assert.equal(final.order.status, 'PAID');
-  await request('/invoices', {
+  await request(confirmPath, {
     method: 'POST',
     token: server.token,
-    body: { orderId: approved.order.id, paymentMethod: 'CASH' },
+    body: { paymentMethod: 'BANK_TRANSFER' },
     key: invoiceKey,
     status: 409,
   });
-  const originalReplay = await request<CreateInvoiceResponse>('/invoices', {
+  const originalReplay = await request<CreateInvoiceResponse>(confirmPath, {
     method: 'POST',
     token: server.token,
     body: invoiceBody,
     key: invoiceKey,
-    status: 201,
+    status: 200,
   });
-  assert.equal(originalReplay.invoice.id, partial.invoice.id);
+  assert.equal(originalReplay.invoice.id, paid.invoice.id);
   assert.equal('requestFingerprint' in originalReplay.invoice, false);
   await request(`/orders/${approved.order.id}`, {
     session: approved.sessionToken,
@@ -1027,10 +1036,11 @@ test('durable add-on replay, unavailable resolution, pending requests and concur
     token: barista.token,
     body: { reason: 'Hết nguyên liệu' },
   });
-  await request('/invoices', {
+  await request(`/orders/${updated.id}/invoices`, {
     method: 'POST',
     token: server.token,
-    body: { orderId: updated.id, paymentMethod: 'CASH' },
+    body: {},
+    key: randomUUID(),
     status: 409,
   });
   await request(`/order-items/${first.id}/status`, {
@@ -1062,10 +1072,12 @@ test('durable add-on replay, unavailable resolution, pending requests and concur
   if (extra.mode !== 'PENDING') return;
   assert.notEqual(extra.request.id, pending.request.id);
   assert.notEqual(extra.pendingToken, pending.pendingToken);
-  await request('/invoices', {
+  const checkout = await startCheckout(updated.id, server.token);
+  const confirmPath = `/invoices/${checkout.invoice.id}/confirm`;
+  await request(confirmPath, {
     method: 'POST',
     token: server.token,
-    body: { orderId: updated.id, paymentMethod: 'CASH' },
+    body: { paymentMethod: 'CASH' },
     key: randomUUID(),
     status: 409,
   });
@@ -1087,19 +1099,19 @@ test('durable add-on replay, unavailable resolution, pending requests and concur
     body: {},
   });
   const collect = (staff: LoginResponse) =>
-    fetch(`${base}/api/invoices`, {
+    fetch(`${base}/api${confirmPath}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${staff.token}`,
         'Idempotency-Key': randomUUID(),
       },
-      body: JSON.stringify({ orderId: updated.id, paymentMethod: 'CASH' }),
+      body: JSON.stringify({ paymentMethod: 'CASH' }),
     });
   const collectors = [server, peer];
   const responses = await Promise.all(collectors.map(collect));
   assert.equal(
-    responses.filter((response) => response.status === 201).length,
+    responses.filter((response) => response.status === 200).length,
     1,
   );
   assert.equal(
@@ -1113,7 +1125,7 @@ test('durable add-on replay, unavailable resolution, pending requests and concur
   const invoice = await runtime.prisma.invoice.findFirstOrThrow({
     where: { orderId: updated.id },
   });
-  const winner = collectors[responses.findIndex((response) => response.status === 201)];
+  const winner = collectors[responses.findIndex((response) => response.status === 200)];
   assert.equal(invoice.collectedByStaffId, winner.user.id);
   assert.equal(
     (

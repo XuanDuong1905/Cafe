@@ -55,9 +55,48 @@ test('real UI: customer request, approval, KDS, full invoice, manager report and
     ).toBeVisible();
     await card.getByRole('button', { name: 'Pha xong' }).click();
     await pos.getByRole('button', { name: 'Xác nhận giao' }).click();
+    const checkout = pos.getByRole('button', { name: 'Chốt hóa đơn', exact: true });
+    const checkoutApi = /\/api\/orders\/[^/]+\/invoices$/;
+    await pos.route(checkoutApi, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      expect((await route.fetch()).status()).toBe(201);
+      await route.abort('connectionreset');
+    });
+    await checkout.click();
+    const locked = customer.getByText('Đơn đang chờ thanh toán.', {
+      exact: false,
+    });
+    await expect(locked).toBeVisible();
+    await pos.unroute(checkoutApi);
+    const confirmPayment = pos.getByRole('button', {
+      name: 'Xác nhận đã thu',
+      exact: true,
+    });
+    const cancelInvoice = pos.getByRole('button', {
+      name: 'Hủy hóa đơn chờ',
+      exact: true,
+    });
+    await pos.reload();
+    for (const width of [360, 768, 1280]) {
+      await customer.setViewportSize({ width, height: 844 });
+      await pos.setViewportSize({ width, height: 844 });
+      await expect(locked).toBeVisible();
+      await expect(confirmPayment).toBeEnabled();
+      await expect(cancelInvoice).toBeEnabled();
+      for (const page of [customer, pos]) {
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+      }
+    }
+    await cancelInvoice.click();
+    await pos.getByLabel('Lý do hủy hóa đơn').fill('Khách muốn gọi thêm');
     await pos
-      .getByRole('button', { name: 'Thanh toán toàn bộ', exact: true })
+      .getByRole('button', { name: 'Xác nhận hủy hóa đơn', exact: true })
       .click();
+    await expect(locked).toHaveCount(0);
+    await checkout.click();
+    await confirmPayment.click();
     await expect(pos.getByText('Chưa có đơn đang phục vụ.')).toBeVisible();
     const receipt = pos.getByRole('region', { name: 'Hóa đơn đã thu' });
     await expect(receipt).toBeVisible();
@@ -189,6 +228,8 @@ test('unavailable item reason reaches customer, cancellation unlocks empty-sessi
     await expect(
       customer.getByText('Không thể phục vụ — Hết sữa tươi'),
     ).toBeVisible();
+    const orderButton = pos.getByRole('button', { name: /^B04 / });
+    await orderButton.click();
     const customerNotice = customer.getByText(
       'Món báo hết vẫn nằm trong tổng tiền đến khi bạn xác nhận hủy.',
     );
@@ -209,7 +250,7 @@ test('unavailable item reason reaches customer, cancellation unlocks empty-sessi
       }
     }
     await expect(
-      pos.getByRole('button', { name: 'Thanh toán toàn bộ' }),
+      pos.getByRole('button', { name: 'Chốt hóa đơn', exact: true }),
     ).toBeDisabled();
     const closeWithoutPayment = pos.getByRole('button', {
       name: 'Đóng lượt không có món tính tiền',
@@ -223,7 +264,7 @@ test('unavailable item reason reaches customer, cancellation unlocks empty-sessi
     ).toBeVisible();
     await expect(closeWithoutPayment).toBeEnabled();
     await closeWithoutPayment.click();
-    await expect(pos.getByText('Chưa có đơn đang phục vụ.')).toBeVisible();
+    await expect(orderButton).toHaveCount(0);
     await expect(
       customer.getByText('Lượt phục vụ đã kết thúc.', { exact: false }),
     ).toBeVisible();

@@ -24,6 +24,7 @@ export interface InvoiceAllocationDto {
 }
 
 export interface InvoiceDto {
+  status?: 'PAID';
   receipt?: InvoiceReceiptDto;
   id: string;
   orderId: string;
@@ -68,4 +69,38 @@ export interface OrderInvoicesResponse {
   paidVnd: number;
   remainingVnd: number;
   invoices: InvoiceDto[];
+  pendingInvoice: PendingInvoiceDto | null;
+  cancelledInvoices: CancelledInvoiceDto[];
+}
+
+interface CheckoutInvoiceDto {
+  id: string;
+  orderId: string;
+  totalVnd: number;
+  allocations: InvoiceAllocationDto[];
+  createdAt: string;
+  createdByStaffId: string;
+}
+
+export interface PendingInvoiceDto extends CheckoutInvoiceDto {
+  status: 'PENDING';
+}
+
+export interface CancelledInvoiceDto extends CheckoutInvoiceDto {
+  status: 'CANCELLED';
+  reason: string;
+  cancelledAt: string;
+  cancelledByStaffId: string;
+}
+
+export interface InvoiceCheckoutResponse {
+  invoice: PendingInvoiceDto;
+  order: OrderDto;
+  table: TableDto;
+}
+
+export interface InvoiceCancellationResponse {
+  invoice: CancelledInvoiceDto;
+  order: OrderDto;
+  table: TableDto;
 }

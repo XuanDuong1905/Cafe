@@ -54,18 +54,19 @@ test('POS restores a committed receipt after a lost reply and reload without cha
   await page.getByLabel('Mật khẩu', { exact: true }).fill('Server@123');
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page.locator('.pos-table-tile').filter({ hasText: order.id }).click();
+  await page.getByRole('button', { name: 'Chốt hóa đơn', exact: true }).click();
+  const confirm = page.getByRole('button', { name: 'Xác nhận đã thu', exact: true });
+  await expect(confirm).toBeEnabled();
   let payments = 0;
-  await page.route('**/api/invoices', async (route) => {
+  await page.route('**/api/invoices/*/confirm', async (route) => {
     payments++;
     const committed = await route.fetch();
-    expect(committed.status()).toBe(201);
+    expect(committed.status()).toBe(200);
     await route.abort('failed');
   });
   const history = `**/api/orders/${order.id}/invoices`;
   await page.route(history, (route) => route.abort('failed'));
-  await page
-    .getByRole('button', { name: 'Thanh toán toàn bộ', exact: true })
-    .click();
+  await confirm.click();
   await expect(
     page.getByRole('button', { name: 'Kiểm tra lại hóa đơn' }),
   ).toBeEnabled();

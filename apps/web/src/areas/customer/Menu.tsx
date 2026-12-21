@@ -184,7 +184,8 @@ export function Menu() {
     (sum, item) => sum + item.priceVnd * (cart[item.id] || 0),
     0,
   );
-  const cartLocked = action.busy || pending !== null;
+  const waitingForPayment = access?.order?.status === 'PAYMENT_PENDING';
+  const cartLocked = action.busy || pending !== null || waitingForPayment;
   const add = (id: string, delta: number) => {
     if (cartLocked) return;
     const newId = ++nextEntryId.current;
@@ -462,6 +463,11 @@ export function Menu() {
             </div>
           ))}
           <div className="bill-summary">
+            {waitingForPayment && (
+              <p role="status">
+                Đơn đang chờ thanh toán. Nhờ phục vụ mở lại đơn để gọi thêm, sửa hoặc hủy món.
+              </p>
+            )}
             <p>
               Tổng: {money(order.totalVnd)} · Đã trả: {money(order.paidVnd)} ·
               Còn lại: <b>{money(order.remainingVnd)}</b>

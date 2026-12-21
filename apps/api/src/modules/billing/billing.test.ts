@@ -335,7 +335,7 @@ describe('BillingService & Router (TV2)', () => {
   });
 
   it('HTTP router enforces SERVER role on POST /api/invoices and serves GET /api/orders/:orderId/invoices', async () => {
-    const { service } = createBillingFixture([
+    const { service, serverStaff } = createBillingFixture([
       makeOrderItem({
         id: 'item-coffee',
         quantity: 1,
@@ -390,6 +390,9 @@ describe('BillingService & Router (TV2)', () => {
       });
       assert.equal(forbidden.status, 403);
 
+      const legacy = await service.createInvoice(
+        { orderId: 'ord-1', paymentMethod: 'CASH' }, serverStaff, 'http-idem-1',
+      );
       const ok = await fetch(`${baseUrl}/api/invoices`, {
         method: 'POST',
         headers: {
@@ -402,6 +405,7 @@ describe('BillingService & Router (TV2)', () => {
       });
       assert.equal(ok.status, 201);
       const body = (await ok.json()) as CreateInvoiceResponse;
+      assert.equal(body.invoice.id, legacy.invoice.id);
       assert.equal(body.invoice.totalVnd, 30000);
       assert.equal(body.closedSession, true);
 

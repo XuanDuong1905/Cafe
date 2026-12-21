@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type {
   CreateInvoiceResponse,
+  InvoiceCancellationResponse,
+  InvoiceCheckoutResponse,
   OrderInvoicesResponse,
   PaymentMethod,
+  PendingInvoiceDto,
   PosOverviewResponse,
 } from '@cafe/contracts';
 import {
   ApiFailure,
   apiRequest,
+  clearStaffIntent,
   errorMessage,
   getStaff,
   money,
@@ -17,6 +21,7 @@ import { useAction, useResource } from '../../lib/hooks';
 import { useRealtime } from '../../lib/socket';
 interface PaymentAttempt {
   orderId: string;
+  invoiceId?: string;
   paymentMethod: PaymentMethod;
   status: 'pending' | 'paid';
 }
@@ -25,6 +30,7 @@ function readPayment(key: string): PaymentAttempt | null {
     const value = JSON.parse(sessionStorage.getItem(key) || 'null');
     return value &&
       typeof value.orderId === 'string' &&
+      (value.invoiceId === undefined || typeof value.invoiceId === 'string') &&
       ['CASH', 'BANK_TRANSFER'].includes(value.paymentMethod) &&
       ['pending', 'paid'].includes(value.status)
       ? value
@@ -60,10 +66,23 @@ export function POS() {
         if (
           !current ||
           current.orderId !== value.orderId ||
+          current.invoiceId !== value.invoiceId ||
           current.paymentMethod !== value.paymentMethod
         )
           return false;
-        if (!result.invoices.length) {
+        if (
+          result.cancelledInvoices.some((invoice) => invoice.id === value.invoiceId)
+        ) {
+          setInvoices(result);
+          setRecoveryError('');
+          remember(null);
+          return false;
+        }
+        if (
+          !result.invoices.some(
+            (invoice) => !value.invoiceId || invoice.id === value.invoiceId,
+          )
+        ) {
           setRecoveryError(
             'Chưa có hóa đơn. Bạn có thể thử lại cùng giao dịch.',
           );
@@ -90,6 +109,12 @@ export function POS() {
   const [selected, setSelected] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('CASH');
   const [invoices, setInvoices] = useState<OrderInvoicesResponse | null>(null);
+  const [checkoutInvoice, setCheckoutInvoice] =
+    useState<PendingInvoiceDto | null>(null);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [checkoutRetry, setCheckoutRetry] = useState(0);
+  const [cancelling, setCancelling] = useState('');
+  const [cancelReason, setCancelReason] = useState('');
   const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'READY'>('ALL');
   const data = resource.data;
   const visibleOrders =
@@ -100,6 +125,31 @@ export function POS() {
     ) || [];
   const order =
     visibleOrders.find((order) => order.id === selected) || visibleOrders[0];
+  const checkoutOrderId =
+    order?.status === 'PAYMENT_PENDING' ? order.id : undefined;
+  const pendingInvoice =
+    checkoutOrderId && checkoutInvoice?.orderId === checkoutOrderId
+      ? checkoutInvoice
+      : null;
+  useEffect(() => {
+    if (!checkoutOrderId) return;
+    let current = true;
+    setCheckoutError('');
+    const path = `/api/orders/${checkoutOrderId}/invoices`;
+    void apiRequest<OrderInvoicesResponse>(path).then(
+      (history) => {
+        if (!current) return;
+        if (history.pendingInvoice) clearStaffIntent(path, '{}');
+        setCheckoutInvoice(history.pendingInvoice);
+      },
+      (error: unknown) => {
+        if (current) setCheckoutError(errorMessage(error));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [checkoutOrderId, checkoutRetry]);
   const pendingCancellationId = useId();
   const hasUnresolvedItems = order?.items.some(
     (item) => item.status === 'UNAVAILABLE',
@@ -108,17 +158,45 @@ export function POS() {
     action.run(() =>
       apiRequest(path, { method: 'POST', body: JSON.stringify(body) }),
     );
+  const checkout = (orderId: string) =>
+    action.run(async () => {
+      setCheckoutInvoice(null);
+      const result = await apiRequest<InvoiceCheckoutResponse>(
+        `/api/orders/${orderId}/invoices`,
+        { method: 'POST', body: '{}' },
+      );
+      setCheckoutInvoice(result.invoice);
+    }, 'Hóa đơn đang chờ thu.');
+  const cancelCheckout = (invoiceId: string) =>
+    action.run(async () => {
+      await apiRequest<InvoiceCancellationResponse>(
+        `/api/invoices/${invoiceId}/cancel`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ reason: cancelReason.trim() }),
+        },
+      );
+      setCheckoutInvoice(null);
+      if (attempt?.invoiceId === invoiceId) {
+        remember(null);
+        setRecoveryError('');
+      }
+      setCancelling('');
+      setCancelReason('');
+    }, 'Đã hủy hóa đơn chờ và mở lại đơn.');
   const collect = (value: PaymentAttempt) =>
     action.run(async () => {
       remember({ ...value, status: 'pending' });
       setRecoveryError('');
       try {
         const result = await apiRequest<CreateInvoiceResponse>(
-          '/api/invoices',
+          value.invoiceId
+            ? `/api/invoices/${value.invoiceId}/confirm`
+            : '/api/invoices',
           {
             method: 'POST',
             body: JSON.stringify({
-              orderId: value.orderId,
+              ...(value.invoiceId ? {} : { orderId: value.orderId }),
               paymentMethod: value.paymentMethod,
             }),
           },
@@ -129,6 +207,8 @@ export function POS() {
           paidVnd: result.order.paidVnd,
           remainingVnd: result.order.remainingVnd,
           invoices: [result.invoice],
+          pendingInvoice: null,
+          cancelledInvoices: [],
         });
         remember({ ...value, status: 'paid' });
       } catch (error) {
@@ -343,6 +423,21 @@ export function POS() {
                   Chờ khách xác nhận hủy món không thể phục vụ.
                 </p>
               )}
+              {checkoutOrderId && (
+                <p role="status">
+                  {pendingInvoice
+                    ? `Hóa đơn chờ thu ${money(pendingInvoice.totalVnd)}.`
+                    : 'Đơn đang chờ thanh toán.'}
+                </p>
+              )}
+              {checkoutOrderId && checkoutError && (
+                <div role="alert" className="notice error">
+                  <p>{checkoutError}</p>
+                  <button onClick={() => setCheckoutRetry((count) => count + 1)}>
+                    Thử tải lại hóa đơn chờ
+                  </button>
+                </div>
+              )}
               <div className="payment-controls">
                 <label>
                   Phương thức
@@ -364,29 +459,55 @@ export function POS() {
                   disabled={
                     action.busy ||
                     attempt?.status === 'pending' ||
-                    order.paidVnd > 0 ||
-                    order.totalVnd <= 0 ||
+                    order.status !== 'OPEN' ||
+                    order.remainingVnd <= 0 ||
                     order.items.some(
                       (item) =>
                         item.status !== 'CANCELLED' && item.status !== 'SERVED',
                     )
                   }
-                  onClick={() =>
-                    void collect({
-                      orderId: order.id,
-                      paymentMethod: method,
-                      status: 'pending',
-                    })
-                  }
+                  onClick={() => void checkout(order.id)}
                 >
-                  Thanh toán toàn bộ
+                  Chốt hóa đơn
                 </button>
+                {pendingInvoice && (
+                  <>
+                    <button
+                      className="primary-button pos-btn primary"
+                      disabled={
+                        action.busy ||
+                        hasUnresolvedItems ||
+                        attempt?.status === 'pending'
+                      }
+                      onClick={() =>
+                        void collect({
+                          orderId: order.id,
+                          invoiceId: pendingInvoice.id,
+                          paymentMethod: method,
+                          status: 'pending',
+                        })
+                      }
+                    >
+                      Xác nhận đã thu
+                    </button>
+                    <button
+                      disabled={action.busy}
+                      onClick={() => {
+                        setCancelling(pendingInvoice.id);
+                        setCancelReason('');
+                      }}
+                    >
+                      Hủy hóa đơn chờ
+                    </button>
+                  </>
+                )}
                 <button
                   aria-describedby={
                     hasUnresolvedItems ? pendingCancellationId : undefined
                   }
                   disabled={
                     action.busy ||
+                    order.status !== 'OPEN' ||
                     order.items.some((item) => item.status !== 'CANCELLED')
                   }
                   onClick={() =>
@@ -412,6 +533,35 @@ export function POS() {
                   Xem hóa đơn
                 </button>
               </div>
+              {pendingInvoice && cancelling === pendingInvoice.id && (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (cancelReason.trim())
+                      void cancelCheckout(pendingInvoice.id);
+                  }}
+                >
+                  <label>
+                    Lý do hủy hóa đơn
+                    <input
+                      required
+                      maxLength={1000}
+                      value={cancelReason}
+                      onChange={(event) => setCancelReason(event.target.value)}
+                    />
+                  </label>
+                  <button disabled={action.busy || !cancelReason.trim()}>
+                    Xác nhận hủy hóa đơn
+                  </button>
+                  <button
+                    type="button"
+                    disabled={action.busy}
+                    onClick={() => setCancelling('')}
+                  >
+                    Quay lại
+                  </button>
+                </form>
+              )}
             </>
           ) : (
             <p>Chưa có đơn đang phục vụ.</p>
@@ -423,7 +573,12 @@ export function POS() {
           <div className="page-heading">
             <h2>Hóa đơn đã thu</h2>
             <div className="inline-actions">
-              <button onClick={() => window.print()}>In hóa đơn</button>
+              <button
+                disabled={!invoices.invoices.length}
+                onClick={() => window.print()}
+              >
+                In hóa đơn
+              </button>
               <button
                 onClick={() => {
                   setInvoices(null);
@@ -437,6 +592,11 @@ export function POS() {
           {invoices.invoices.length === 0 && (
             <p>Đơn này chưa có hóa đơn thanh toán.</p>
           )}
+          {invoices.cancelledInvoices.map((invoice) => (
+            <p key={invoice.id}>
+              Hóa đơn đã hủy · {money(invoice.totalVnd)} · {invoice.reason}
+            </p>
+          ))}
           {invoices.invoices.map((invoice) => (
             <article key={invoice.id}>
               <h3>G18. CAFÉ · {invoice.receipt?.txCode ?? invoice.id}</h3>

@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { io } from 'socket.io-client';
 import { Redis } from 'ioredis';
 import { createApplication } from '../app.js';
+import { BillingService } from '../modules/billing/service.js';
+import { PrismaBillingRepository } from '../modules/billing/prisma-repository.js';
 import { ServiceFlow } from '../modules/service/service.js';
 import { PrismaServiceRepository } from '../modules/service/prisma-repository.js';
 import {
@@ -22,6 +24,7 @@ import type {
   OrderDto,
   CloseEmptySessionResponse,
   CreateInvoiceResponse,
+  InvoiceCheckoutResponse,
   KdsQueueResponse,
   OrderInvoicesResponse,
   OrderItemActionResponse,
@@ -423,8 +426,8 @@ test('PA04 TC-TT-07: payment waits for cancellation of the reported item', async
   const { approved, unavailablePath, editPath } = await unavailableFixture();
   await request(unavailablePath, { reason: unavailableReason }, barista.token);
   const { id: orderId } = approved.order;
-  const body = { orderId, paymentMethod: 'CASH' };
-  const rejected = await request<ApiError>('/invoices', body, staff.token, 409);
+  const path = `/orders/${orderId}/invoices`;
+  const rejected = await postInvoice<ApiError>(path, {}, { status: 409 });
   assert.equal(rejected.code, 'UNRESOLVED_UNAVAILABLE_ITEMS');
   const before = await request<OrderInvoicesResponse>(
     `/orders/${orderId}/invoices`,
@@ -449,11 +452,12 @@ test('PA04 TC-TT-07: payment waits for cancellation of the reported item', async
     'PATCH',
     approved.sessionToken,
   );
-  const paid = await request<CreateInvoiceResponse>(
-    '/invoices',
-    body,
-    staff.token,
-    201,
+  const checkout = await postInvoice<InvoiceCheckoutResponse>(path, {}, {
+    status: 201,
+  });
+  const paid = await postInvoice<CreateInvoiceResponse>(
+    `/invoices/${checkout.invoice.id}/confirm`,
+    { paymentMethod: 'CASH' },
   );
   assert.equal(paid.invoice.totalVnd, 60000);
   assert.equal(paid.receipt.totalVnd, 60000);
@@ -569,12 +573,12 @@ test('PA04 QD-08: a previously closed order preserves its invoice and totals', a
     approved.sessionToken,
   );
   const { id: orderId } = approved.order;
-  const paid = await request<CreateInvoiceResponse>(
-    '/invoices',
-    { orderId, paymentMethod: 'CASH' },
-    staff.token,
-    201,
-  );
+  const billing = new BillingService({
+    repository: new PrismaBillingRepository(runtime.prisma),
+  });
+  const body = { orderId, paymentMethod: 'CASH' } as const;
+  const key = randomUUID();
+  const paid = await billing.createInvoice(body, staff.user, key);
   // Under the old rule, payment could close an order with an unresolved line.
   await runtime.prisma.orderItem.update({
     where: { id: teaLine.id },
@@ -595,7 +599,16 @@ test('PA04 QD-08: a previously closed order preserves its invoice and totals', a
     undefined,
     staff.token,
   );
+  assert.equal(history.pendingInvoice, null);
+  assert.equal(history.invoices.length, 1);
+  assert.equal(history.invoices[0].status, 'PAID');
   assert.deepEqual(history.invoices[0].receipt, paid.receipt);
+  const replay = await postInvoice<CreateInvoiceResponse>('/invoices', body, {
+    key,
+    status: 201,
+  });
+  assert.equal(replay.invoice.id, paid.invoice.id);
+  assert.deepEqual(replay.receipt, paid.receipt);
 });
 
 type PendingInvoice = {

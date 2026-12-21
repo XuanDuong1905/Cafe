@@ -4,11 +4,13 @@ import { buildReceipt } from './receipt.js';
 import { randomUUID } from 'node:crypto';
 
 import type {
+  CancelledInvoiceDto,
   InvoiceAllocationDto,
   InvoiceDto,
   OrderDto,
   OrderItemDto,
   OrderStatus,
+  PendingInvoiceDto,
   PaymentMethod,
   ServiceSessionDto,
   SessionCloseReason,
@@ -23,9 +25,11 @@ export interface BillingOrderContext {
 }
 
 export interface CreateInvoiceRecordInput {
+  id?: string;
+  createdAt?: string;
   tableName: string;
   cashierName: string;
-  requestFingerprint: string;
+  requestFingerprint?: string;
   orderId: string;
   idempotencyKey?: string;
   paymentMethod: PaymentMethod;
@@ -33,6 +37,7 @@ export interface CreateInvoiceRecordInput {
   collectedByStaffId: string;
   paidAt: string;
   allocations: Array<{
+    id?: string;
     orderItemId: string;
     itemName: string;
     quantity: number;
@@ -41,7 +46,24 @@ export interface CreateInvoiceRecordInput {
   }>;
 }
 
+export type CheckoutRecord =
+  | PendingInvoiceDto
+  | CancelledInvoiceDto
+  | (Omit<PendingInvoiceDto, 'status'> & { status: 'PAID' });
+
+export interface CheckoutReceipt {
+  fingerprint: string;
+  result: unknown;
+}
+
 export interface BillingTransaction {
+  findCheckout(id: string): Promise<CheckoutRecord | null>;
+  listCheckouts(orderId: string): Promise<CheckoutRecord[]>;
+  listPaidInvoices(orderId: string): Promise<InvoiceDto[]>;
+  createCheckout(invoice: PendingInvoiceDto): Promise<void>;
+  updateCheckout(invoice: CheckoutRecord): Promise<void>;
+  getCheckoutReceipt(key: string): Promise<CheckoutReceipt | null>;
+  saveCheckoutReceipt(key: string, receipt: CheckoutReceipt): Promise<void>;
   findInvoiceByIdempotencyKey(
     key: string,
   ): Promise<(InvoiceDto & { requestFingerprint: string | null }) | null>;
@@ -83,6 +105,8 @@ interface InMemoryBillingState {
   invoices: Map<string, InvoiceDto>;
   invoiceIdByIdempotencyKey: Map<string, string>;
   requestFingerprintByIdempotencyKey: Map<string, string>;
+  checkouts: Map<string, CheckoutRecord>;
+  checkoutReceipts: Map<string, CheckoutReceipt>;
 }
 
 export interface InMemoryBillingSeed {
@@ -125,6 +149,8 @@ function cloneState(state: InMemoryBillingState): InMemoryBillingState {
     requestFingerprintByIdempotencyKey: new Map(
       state.requestFingerprintByIdempotencyKey,
     ),
+    checkouts: structuredClone(state.checkouts),
+    checkoutReceipts: structuredClone(state.checkoutReceipts),
   };
 }
 
@@ -147,6 +173,8 @@ export class InMemoryBillingRepository implements BillingRepository {
       invoices: new Map(),
       invoiceIdByIdempotencyKey: new Map(),
       requestFingerprintByIdempotencyKey: new Map(),
+      checkouts: new Map(),
+      checkoutReceipts: new Map(),
     };
 
     for (const inv of seed.invoices ?? []) {
@@ -179,6 +207,31 @@ export class InMemoryBillingRepository implements BillingRepository {
 
     const draft = cloneState(this.state);
     const tx: BillingTransaction = {
+      findCheckout: async (id) =>
+        structuredClone(draft.checkouts.get(id) ?? null),
+      listCheckouts: async (orderId) =>
+        structuredClone(
+          [...draft.checkouts.values()].filter(
+            (invoice) => invoice.orderId === orderId,
+          ),
+        ),
+      listPaidInvoices: async (orderId) =>
+        structuredClone(
+          [...draft.invoices.values()].filter(
+            (invoice) => invoice.orderId === orderId,
+          ),
+        ),
+      createCheckout: async (invoice) => {
+        draft.checkouts.set(invoice.id, structuredClone(invoice));
+      },
+      updateCheckout: async (invoice) => {
+        draft.checkouts.set(invoice.id, structuredClone(invoice));
+      },
+      getCheckoutReceipt: async (key) =>
+        structuredClone(draft.checkoutReceipts.get(key) ?? null),
+      saveCheckoutReceipt: async (key, receipt) => {
+        draft.checkoutReceipts.set(key, structuredClone(receipt));
+      },
       findInvoiceByIdempotencyKey: async (key) => {
         const id = draft.invoiceIdByIdempotencyKey.get(key);
         if (!id) return null;
@@ -206,10 +259,10 @@ export class InMemoryBillingRepository implements BillingRepository {
       },
 
       createInvoiceWithAllocations: async (input) => {
-        const invoiceId = `inv-${randomUUID()}`;
+        const invoiceId = input.id ?? `inv-${randomUUID()}`;
         const allocations: InvoiceAllocationDto[] = input.allocations.map(
           (alloc) => ({
-            id: `alloc-${randomUUID()}`,
+            id: alloc.id ?? `alloc-${randomUUID()}`,
             invoiceId,
             orderItemId: alloc.orderItemId,
             itemName: alloc.itemName,
@@ -220,13 +273,14 @@ export class InMemoryBillingRepository implements BillingRepository {
         );
 
         const invoice: InvoiceDto = {
+          status: 'PAID',
           id: invoiceId,
           orderId: input.orderId,
           paymentMethod: input.paymentMethod,
           totalVnd: input.totalVnd,
           collectedByStaffId: input.collectedByStaffId,
           paidAt: input.paidAt,
-          createdAt: input.paidAt,
+          createdAt: input.createdAt ?? input.paidAt,
           allocations,
         };
 
@@ -238,10 +292,11 @@ export class InMemoryBillingRepository implements BillingRepository {
         draft.invoices.set(invoiceId, invoice);
         if (input.idempotencyKey) {
           draft.invoiceIdByIdempotencyKey.set(input.idempotencyKey, invoiceId);
-          draft.requestFingerprintByIdempotencyKey.set(
-            input.idempotencyKey,
-            input.requestFingerprint,
-          );
+          if (input.requestFingerprint)
+            draft.requestFingerprintByIdempotencyKey.set(
+              input.idempotencyKey,
+              input.requestFingerprint,
+            );
         }
 
         return structuredClone(invoice);

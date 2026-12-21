@@ -76,6 +76,12 @@ enum PaymentMethod {
   BANK_TRANSFER
 }
 
+enum InvoiceCheckoutStatus {
+  PENDING
+  CANCELLED
+  PAID
+}
+
 model Category {
   id        String     @id @default(cuid())
   code      String     @unique
@@ -157,6 +163,7 @@ model Order {
   updatedAt DateTime       @default(now()) @updatedAt
   items     OrderItem[]
   invoices  Invoice[]
+  invoiceCheckouts InvoiceCheckout[]
 
   @@index([tableId, status])
   @@index([createdAt])
@@ -200,6 +207,22 @@ model OrderItemAuditLog {
   createdAt        DateTime             @default(now())
 
   @@index([orderItemId, createdAt])
+}
+
+model InvoiceCheckout {
+  id                 String                @id @default(cuid())
+  orderId            String
+  order              Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status             InvoiceCheckoutStatus @default(PENDING)
+  totalVnd           Int
+  allocations        Json
+  createdByStaffId   String
+  createdAt          DateTime              @default(now())
+  reason             String?
+  cancelledAt        DateTime?
+  cancelledByStaffId String?
+
+  @@index([orderId, createdAt])
 }
 
 model Invoice {

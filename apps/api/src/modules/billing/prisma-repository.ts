@@ -1,11 +1,12 @@
 import type {
+  InvoiceAllocationDto,
   InvoiceDto,
   OrderDto,
   OrderItemDto,
   ServiceSessionDto,
   TableDto,
 } from '@cafe/contracts';
-import type { Prisma, PrismaClient } from '@prisma/client';
+import type { InvoiceCheckout, Prisma, PrismaClient } from '@prisma/client';
 import { buildReceipt } from './receipt.js';
 
 import { ServiceError } from '../service/errors.js';
@@ -15,6 +16,7 @@ import {
   type BillingOrderContext,
   type BillingRepository,
   type BillingTransaction,
+  type CheckoutRecord,
 } from './repository.js';
 
 export function mapOrderItem(row: {
@@ -138,6 +140,7 @@ export function mapInvoice(row: {
   }>;
 }): InvoiceDto {
   return {
+    status: 'PAID',
     ...(row.receipt
       ? {
           receipt: row.receipt as unknown as NonNullable<InvoiceDto['receipt']>,
@@ -160,6 +163,40 @@ export function mapInvoice(row: {
       lineTotalVnd: alloc.lineTotalVnd,
     })),
   };
+}
+
+function mapCheckout(row: InvoiceCheckout): CheckoutRecord {
+  const invoice = {
+    id: row.id,
+    orderId: row.orderId,
+    totalVnd: row.totalVnd,
+    allocations: row.allocations as unknown as InvoiceAllocationDto[],
+    createdAt: row.createdAt.toISOString(),
+    createdByStaffId: row.createdByStaffId,
+  };
+  if (row.status === 'CANCELLED') {
+    if (!row.reason || !row.cancelledAt || !row.cancelledByStaffId)
+      throw new Error('Incomplete cancelled invoice');
+    return {
+      ...invoice,
+      status: row.status,
+      reason: row.reason,
+      cancelledAt: row.cancelledAt.toISOString(),
+      cancelledByStaffId: row.cancelledByStaffId,
+    };
+  }
+  return { ...invoice, status: row.status } as CheckoutRecord;
+}
+
+async function listPaidInvoices(db: Prisma.TransactionClient, orderId: string) {
+  const rows = await db.invoice.findMany({
+    where: { orderId },
+    orderBy: { createdAt: 'asc' },
+    include: {
+      allocations: { include: { orderItem: { select: { name: true } } } },
+    },
+  });
+  return rows.map(mapInvoice);
 }
 
 async function loadOrderContext(
@@ -194,6 +231,72 @@ export class PrismaBillingRepository implements BillingRepository {
   ): Promise<T> {
     return this.prisma.$transaction(async (prismaTx) => {
       const tx: BillingTransaction = {
+        findCheckout: async (id) => {
+          const row = await prismaTx.invoiceCheckout.findUnique({
+            where: { id },
+          });
+          return row ? mapCheckout(row) : null;
+        },
+        listCheckouts: async (orderId) =>
+          (
+            await prismaTx.invoiceCheckout.findMany({
+              where: { orderId },
+              orderBy: { createdAt: 'asc' },
+            })
+          ).map(mapCheckout),
+        listPaidInvoices: (orderId) => listPaidInvoices(prismaTx, orderId),
+        createCheckout: async (invoice) => {
+          await prismaTx.invoiceCheckout.create({
+            data: {
+              ...invoice,
+              allocations:
+                invoice.allocations as unknown as Prisma.InputJsonValue,
+            },
+          });
+        },
+        updateCheckout: async (invoice) => {
+          await prismaTx.invoiceCheckout.update({
+            where: { id: invoice.id },
+            data: {
+              status: invoice.status,
+              ...(invoice.status === 'CANCELLED'
+                ? {
+                    reason: invoice.reason,
+                    cancelledAt: invoice.cancelledAt,
+                    cancelledByStaffId: invoice.cancelledByStaffId,
+                  }
+                : {}),
+            },
+          });
+        },
+        getCheckoutReceipt: (key) =>
+          prismaTx.serviceReceipt.findUnique({
+            where: { key: `checkout:${key}` },
+          }),
+        saveCheckoutReceipt: async (key, receipt) => {
+          try {
+            await prismaTx.serviceReceipt.create({
+              data: {
+                key: `checkout:${key}`,
+                fingerprint: receipt.fingerprint,
+                result: receipt.result as Prisma.InputJsonValue,
+              },
+            });
+          } catch (error) {
+            if (
+              typeof error === 'object' &&
+              error &&
+              'code' in error &&
+              error.code === 'P2002'
+            )
+              throw new ServiceError(
+                409,
+                'IDEMPOTENCY_CONFLICT',
+                'Mã yêu cầu đã được dùng cho một thao tác hóa đơn.',
+              );
+            throw error;
+          }
+        },
         findInvoiceByIdempotencyKey: async (key) => {
           const found = await prismaTx.invoice.findUnique({
             where: { idempotencyKey: key },
@@ -223,6 +326,8 @@ export class PrismaBillingRepository implements BillingRepository {
           try {
             const created = await prismaTx.invoice.create({
               data: {
+                id: input.id,
+                createdAt: input.createdAt,
                 orderId: input.orderId,
                 idempotencyKey: input.idempotencyKey ?? null,
                 paymentMethod: input.paymentMethod,
@@ -231,6 +336,7 @@ export class PrismaBillingRepository implements BillingRepository {
                 paidAt: paidDate,
                 allocations: {
                   create: input.allocations.map((alloc) => ({
+                    id: alloc.id,
                     orderItemId: alloc.orderItemId,
                     quantity: alloc.quantity,
                     unitPriceVnd: alloc.unitPriceVnd,
@@ -245,7 +351,7 @@ export class PrismaBillingRepository implements BillingRepository {
               },
             });
 
-            if (input.idempotencyKey) {
+            if (input.idempotencyKey && input.requestFingerprint) {
               await prismaTx.serviceReceipt.create({
                 data: {
                   key: `invoice:${input.idempotencyKey}`,
@@ -364,15 +470,6 @@ export class PrismaBillingRepository implements BillingRepository {
   }
 
   public async listInvoicesByOrderId(orderId: string): Promise<InvoiceDto[]> {
-    const rows = await this.prisma.invoice.findMany({
-      where: { orderId },
-      orderBy: { createdAt: 'asc' },
-      include: {
-        allocations: {
-          include: { orderItem: { select: { name: true } } },
-        },
-      },
-    });
-    return rows.map(mapInvoice);
+    return listPaidInvoices(this.prisma, orderId);
   }
 }
