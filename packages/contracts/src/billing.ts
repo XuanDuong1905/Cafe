@@ -51,7 +51,7 @@ export interface InvoiceReceiptDto {
   printedAt: string;
   cashierName: string;
   paymentMethod: PaymentMethod;
-  statusLabel: 'Đã thanh toán đủ';
+  statusLabel: 'Đã thu hóa đơn' | 'Đã thanh toán đủ';
   lines: Array<{
     name: string;
     quantity: number;

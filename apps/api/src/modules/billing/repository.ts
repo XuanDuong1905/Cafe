@@ -36,6 +36,7 @@ export interface CreateInvoiceRecordInput {
   totalVnd: number;
   collectedByStaffId: string;
   paidAt: string;
+  closedSession: boolean;
   allocations: Array<{
     id?: string;
     orderItemId: string;
@@ -288,6 +289,7 @@ export class InMemoryBillingRepository implements BillingRepository {
           invoice,
           input.tableName,
           input.cashierName,
+          input.closedSession,
         );
         draft.invoices.set(invoiceId, invoice);
         if (input.idempotencyKey) {

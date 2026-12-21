@@ -364,6 +364,7 @@ export class PrismaBillingRepository implements BillingRepository {
               mapInvoice(created),
               input.tableName,
               input.cashierName,
+              input.closedSession,
             );
             await prismaTx.invoice.update({
               where: { id: created.id },

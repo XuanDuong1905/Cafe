@@ -44,6 +44,12 @@ export interface BillingServiceOptions {
   now?: () => number;
 }
 
+function allBillableItemsServed(order: OrderDto) {
+  return order.items.every(
+    (item) => item.status === 'CANCELLED' || item.status === 'SERVED',
+  );
+}
+
 function normalizeAllocations(
   allocations: InvoiceAllocationInput[] | undefined,
 ): InvoiceAllocationInput[] | undefined {
@@ -124,12 +130,20 @@ export class BillingService {
     return this.createInvoiceImpl(body, staff, key, true);
   }
 
-  public checkoutOrder(orderId: string, staff: StaffUserContext, key?: string) {
+  public checkoutOrder(
+    orderId: string,
+    staff: StaffUserContext,
+    key?: string,
+    allocations?: InvoiceAllocationInput[],
+  ) {
+    const requested = normalizeAllocations(allocations)?.sort((a, b) =>
+      a.orderItemId.localeCompare(b.orderItemId),
+    );
     return this.runCheckout(
       orderId,
       staff,
       key,
-      ['checkout', orderId],
+      requested ? ['checkout', orderId, requested] : ['checkout', orderId],
       async (tx, { order, table }) => {
         if (order.status === 'PAYMENT_PENDING') {
           throw new ServiceError(
@@ -145,13 +159,25 @@ export class BillingService {
             'Đơn đã kết thúc.',
           );
         }
-        const lines = await this.remainingAllocations(tx, order);
+        const lines = await this.allocationsToCollect(tx, order, requested);
+        const totalVnd = lines.reduce(
+          (total, line) => total + line.lineTotalVnd,
+          0,
+        );
+        assertOrderTotalVnd(totalVnd);
+        if (totalVnd <= 0) {
+          throw new ServiceError(
+            409,
+            'INVALID_STATE_TRANSITION',
+            'Không còn khoản hợp lệ để chốt hóa đơn.',
+          );
+        }
         const id = randomUUID();
         const invoice: PendingInvoiceDto = {
           id,
           orderId,
           status: 'PENDING',
-          totalVnd: order.remainingVnd,
+          totalVnd,
           createdAt: new Date(this.now()).toISOString(),
           createdByStaffId: staff.id,
           allocations: lines.map((line) => ({
@@ -189,18 +215,18 @@ export class BillingService {
           invoiceId,
           context.order,
         );
-        const current = await this.remainingAllocations(tx, context.order);
+        const current = await this.allocationsToCollect(
+          tx,
+          context.order,
+          invoice.allocations,
+        );
         if (
-          invoice.totalVnd !== context.order.remainingVnd ||
-          invoice.allocations.length !== current.length ||
+          invoice.totalVnd !==
+            current.reduce((total, line) => total + line.lineTotalVnd, 0) ||
           current.some(
-            (line) =>
-              !invoice.allocations.some(
-                (saved) =>
-                  saved.orderItemId === line.orderItemId &&
-                  saved.quantity === line.quantity &&
-                  saved.unitPriceVnd === line.unitPriceVnd,
-              ),
+            (line, index) =>
+              line.unitPriceVnd !== invoice.allocations[index].unitPriceVnd ||
+              line.lineTotalVnd !== invoice.allocations[index].lineTotalVnd,
           )
         ) {
           throw new ServiceError(
@@ -209,7 +235,7 @@ export class BillingService {
             'Phần cần thu đã thay đổi. Hãy hủy hóa đơn chờ và chốt lại.',
           );
         }
-        const paid = await this.recordFullPayment(tx, context, staff, {
+        const paid = await this.recordPayment(tx, context, staff, {
           id: invoice.id,
           createdAt: invoice.createdAt,
           paymentMethod,
@@ -292,12 +318,15 @@ export class BillingService {
     return checkout;
   }
 
-  private async remainingAllocations(tx: BillingTransaction, order: OrderDto) {
+  private async allocationsToCollect(
+    tx: BillingTransaction,
+    order: OrderDto,
+    requested?: InvoiceAllocationInput[],
+  ) {
     assertUnavailableItemsResolved(order.items);
-    const billable = order.items.filter((item) => item.status !== 'CANCELLED');
     if (
       order.remainingVnd <= 0 ||
-      billable.some((item) => item.status !== 'SERVED')
+      (!requested && !allBillableItemsServed(order))
     ) {
       throw new ServiceError(
         409,
@@ -332,17 +361,39 @@ export class BillingService {
         'Cần đối soát khoản đã thu trước khi chốt hóa đơn mới.',
       );
     }
-    const lines = billable
-      .filter((item) => item.paidQuantity < item.quantity)
-      .map((item) => ({
-        orderItemId: item.id,
+    const itemsById = new Map(order.items.map((item) => [item.id, item]));
+    const allocations =
+      requested ??
+      order.items
+        .filter(
+          (item) =>
+            item.status === 'SERVED' && item.paidQuantity < item.quantity,
+        )
+        .map((item) => ({
+          orderItemId: item.id,
+          quantity: item.quantity - item.paidQuantity,
+        }));
+    return allocations.map(({ orderItemId, quantity }) => {
+      const item = itemsById.get(orderItemId);
+      if (
+        item?.status !== 'SERVED' ||
+        quantity > item.quantity - item.paidQuantity
+      ) {
+        throw new ServiceError(
+          409,
+          'INVALID_STATE_TRANSITION',
+          'Chỉ được chốt số lượng đã giao và chưa thu của món trong đơn.',
+          { orderItemId, quantity },
+        );
+      }
+      return {
+        orderItemId,
         itemName: item.name,
-        quantity: item.quantity - item.paidQuantity,
+        quantity,
         unitPriceVnd: item.unitPriceVnd,
-        lineTotalVnd: (item.quantity - item.paidQuantity) * item.unitPriceVnd,
-      }));
-    assertOrderTotalVnd(order.remainingVnd);
-    return lines;
+        lineTotalVnd: quantity * item.unitPriceVnd,
+      };
+    });
   }
 
   private async runCheckout<
@@ -354,7 +405,7 @@ export class BillingService {
     orderId: string,
     staff: StaffUserContext,
     key: string | undefined,
-    intent: string[],
+    intent: Array<string | InvoiceAllocationInput[]>,
     apply: (tx: BillingTransaction, context: BillingOrderContext) => Promise<T>,
   ): Promise<T> {
     this.requireServer(staff);
@@ -443,17 +494,25 @@ export class BillingService {
     }
   }
 
-  private async recordFullPayment(
+  private async recordPayment(
     tx: BillingTransaction,
     context: BillingOrderContext,
     staff: StaffUserContext,
     input: Omit<
       CreateInvoiceRecordInput,
-      'orderId' | 'tableName' | 'cashierName' | 'collectedByStaffId' | 'paidAt'
+      | 'orderId'
+      | 'tableName'
+      | 'cashierName'
+      | 'collectedByStaffId'
+      | 'paidAt'
+      | 'closedSession'
     >,
   ): Promise<CreateInvoiceResponse> {
     const { order, session, table } = context;
+    const closedSession =
+      input.totalVnd === order.remainingVnd && allBillableItemsServed(order);
     if (
+      closedSession &&
       this.pendingStore &&
       (await this.pendingStore.listPendingRequests(order.tableId)).length
     ) {
@@ -472,6 +531,7 @@ export class BillingService {
       cashierName,
       collectedByStaffId: staff.id,
       paidAt,
+      closedSession,
     });
     await tx.incrementItemPaidQuantities(
       input.allocations.map((line) => ({
@@ -479,20 +539,30 @@ export class BillingService {
         addQuantity: line.quantity,
       })),
     );
-    await tx.markOrderStatus(order.id, 'PAID', paidAt);
-    await tx.closeSessionAndRevokeAccess({
-      sessionId: session.id,
-      closedByStaffId: staff.id,
-      closeReason: 'PAID_IN_FULL',
-      closedAt: paidAt,
-    });
-    await tx.updateTableStatus(order.tableId, 'EMPTY');
+    await tx.markOrderStatus(
+      order.id,
+      closedSession ? 'PAID' : 'OPEN',
+      closedSession ? paidAt : null,
+    );
+    if (closedSession) {
+      await tx.closeSessionAndRevokeAccess({
+        sessionId: session.id,
+        closedByStaffId: staff.id,
+        closeReason: 'PAID_IN_FULL',
+        closedAt: paidAt,
+      });
+    }
+    await tx.updateTableStatus(
+      order.tableId,
+      closedSession ? 'EMPTY' : 'OCCUPIED',
+    );
     return {
       ...(await tx.reloadOrderContext(order.id)),
       invoice,
       receipt:
-        invoice.receipt ?? buildReceipt(invoice, table.name, cashierName),
-      closedSession: true,
+        invoice.receipt ??
+        buildReceipt(invoice, table.name, cashierName, closedSession),
+      closedSession,
     };
   }
 
@@ -693,7 +763,7 @@ export class BillingService {
 
       return {
         isReplay: false,
-        response: await this.recordFullPayment(tx, context, staff, {
+        response: await this.recordPayment(tx, context, staff, {
           requestFingerprint,
           idempotencyKey: normalizedIdemKey,
           paymentMethod,

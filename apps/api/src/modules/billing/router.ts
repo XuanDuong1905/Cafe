@@ -11,6 +11,22 @@ import {
 import type { BillingService } from './service.js';
 
 const invoiceResourceId = z.string().trim().min(1).max(200);
+const checkoutBody = z
+  .object({
+    allocations: z
+      .array(
+        z
+          .object({
+            orderItemId: invoiceResourceId,
+            quantity: z.number().int().min(1).max(100),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100)
+      .optional(),
+  })
+  .strict();
 
 function asyncHandler(
   handler: (request: ServiceRequest, response: Response) => Promise<void>,
@@ -45,11 +61,12 @@ export function createBillingRouter(billingService: BillingService): Router {
     '/orders/:orderId/invoices',
     requireStaffRole('SERVER'),
     asyncHandler(async (req, res) => {
-      z.object({}).strict().parse(req.body);
+      const { allocations } = checkoutBody.parse(req.body);
       const result = await billingService.checkoutOrder(
         invoiceResourceId.parse(req.params.orderId),
         req.staffUser!,
         req.idempotencyKey,
+        allocations,
       );
       res.status(201).json(result);
     }),

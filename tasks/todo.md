@@ -88,11 +88,17 @@ Khi chuyển luồng thu, cập nhật các fixture baseline đang gọi API thu
 ### 06. Thu theo món/số lượng và đối soát — F01
 
 - [x] Viết test HTTP theo [contract hóa đơn](../docs/api/billing.md) và xác nhận RED trên `21837c8`. Các ca `TC-TT-03/07/08` kiểm thu riêng 30.000 ₫ rồi thu nốt 65.000 ₫, từ chối phân bổ sai, hai phục vụ tách đồng thời và gửi lại cùng mã với thứ tự dòng khác.
-- [ ] Chia thành ba commit nhỏ. Lưu phân bổ và chặn vượt số lượng chưa trả. Sau đó bổ sung thao tác chọn số lượng và thu đợt đầu, đợt cuối trên POS. Cuối cùng kiểm báo cáo theo thời điểm thu và lịch sử dữ liệu cũ.
+- [x] Triển khai API chốt và thu theo phân bổ từ phần đã giao. Chặn vượt số lượng chưa trả và chỉ đóng lượt sau khi thu đủ.
+- [ ] Bổ sung thao tác chọn số lượng và thu đợt đầu, đợt cuối trên POS.
+- [ ] Kiểm báo cáo theo thời điểm thu và lịch sử dữ liệu cũ.
 - **Kiểm đạt** — Kịch bản 95.000 ₫ thu 30.000 ₫ giữ bàn mở, thu nốt 65.000 ₫ đóng bàn, gửi lại cùng yêu cầu giữ nguyên khoản thu. Chạy ca hai phục vụ và kiểm ngày thu ở `TC-TT-03/07/08`, `TC-QT-02/07`.
 - **Điểm bắt đầu** — billing/service, Prisma, POS và reports. Phụ thuộc 05 và contract được duyệt.
 
 `npm.cmd run typecheck` thành công. Trên PostgreSQL và Redis cô lập, `npm.cmd run test:integration` có 23 ca cũ qua và 4 ca mới RED. `POST /orders/:orderId/invoices` trả 400 `VALIDATION_ERROR` với `allocations` chưa được nhận diện. Ca chốt hợp lệ cần 201, ca phân bổ cho món chưa giao cần 409 và ca đồng thời cần một 201 cùng một 409. [Test Task 06](../apps/api/src/integration/review-regressions.test.ts#L920)
+
+Ca hồi quy chốt toàn bộ trong `full-flow.test.ts` tiếp tục kiểm HTTP 400 bằng số lượng phân bổ `0`. Theo contract Task 06, phân bổ `1` cho dòng đã giao và còn số lượng chưa thu là hợp lệ.
+
+Sau khi triển khai API, `npm.cmd run test:e2e` qua 27 ca HTTP trên PostgreSQL và Redis cô lập và 11 ca Chromium. Đơn 95.000 ₫ giữ bàn mở sau khi thu 30.000 ₫ và đóng sau khi thu nốt 65.000 ₫. Gửi lại cùng yêu cầu giữ nguyên khoản thu. Khi hai phục vụ cùng tách một ly, chỉ một hóa đơn chờ được tạo. `npm.cmd run typecheck`, `npm.cmd test` (43 ca) và `npm.cmd run build` đều thành công.
 
 **Kiểm ở cuối mốc 2** — Chạy luồng QR tới doanh thu với một hoặc nhiều hóa đơn theo phạm vi đã duyệt. Lưu ID và số tiền mỗi bước.
 

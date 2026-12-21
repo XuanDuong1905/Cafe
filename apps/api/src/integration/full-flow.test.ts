@@ -592,7 +592,7 @@ test('QR → pending → approved → KDS → served → full payment → close 
     method: 'POST',
     token: server.token,
     body: {
-      allocations: [{ orderItemId: item.id, quantity: 1 }],
+      allocations: [{ orderItemId: item.id, quantity: 0 }],
     },
     key: randomUUID(),
     status: 400,

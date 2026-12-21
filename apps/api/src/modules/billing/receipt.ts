@@ -4,6 +4,7 @@ export function buildReceipt(
   invoice: InvoiceDto,
   tableName: string,
   cashierName: string,
+  closedSession = true,
 ): InvoiceReceiptDto {
   return {
     txCode: invoice.id,
@@ -12,7 +13,7 @@ export function buildReceipt(
     printedAt: invoice.paidAt,
     cashierName,
     paymentMethod: invoice.paymentMethod,
-    statusLabel: 'Đã thanh toán đủ',
+    statusLabel: closedSession ? 'Đã thanh toán đủ' : 'Đã thu hóa đơn',
     lines: invoice.allocations.map((line) => ({
       name: line.itemName,
       quantity: line.quantity,
