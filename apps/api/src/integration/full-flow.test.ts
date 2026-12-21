@@ -106,7 +106,7 @@ after(async () => {
   await runtime.close();
 });
 
-test('backend handoff: remember login, catalog flags, separate notes, excluded items, receipt snapshot and reconciliation', async () => {
+test('backend handoff: remember login, catalog flags, separate notes, confirmed cancellation, receipt snapshot and reconciliation', async () => {
   const suffix = randomUUID();
   const dish = await request<MenuResponse['items'][number]>(
     '/admin/menu-items',
@@ -264,7 +264,7 @@ test('backend handoff: remember login, catalog flags, separate notes, excluded i
     const current = await request<OrderDto>(`/orders/${orderId}`, {
       session: approved.sessionToken,
     });
-    assert.equal(current.totalVnd, 23000);
+    assert.equal(current.totalVnd, 46000);
     await request('/invoices', {
       method: 'POST',
       token: login.accessToken,
@@ -281,6 +281,11 @@ test('backend handoff: remember login, catalog flags, separate notes, excluded i
       method: 'POST',
       token: login.accessToken,
       body: {},
+    });
+    await request(`/orders/${orderId}/items/${unavailable.id}`, {
+      method: 'PATCH',
+      session: approved.sessionToken,
+      body: { cancel: true },
     });
     const body = { orderId, paymentMethod: 'CASH' };
     const key = randomUUID();
@@ -1042,6 +1047,11 @@ test('durable add-on replay, unavailable resolution, pending requests and concur
     method: 'POST',
     token: server.token,
     body: {},
+  });
+  await request(`/orders/${updated.id}/items/${unavailable.id}`, {
+    method: 'PATCH',
+    session: approved.sessionToken,
+    body: { cancel: true },
   });
   const extra = await request<CreateOrderResponse>('/orders', {
     method: 'POST',

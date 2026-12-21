@@ -124,14 +124,27 @@ describe('ServiceFlow acceptance criteria (TV1)', () => {
     assert.equal(order.items[2].quantity, 1);
     assert.equal(order.totalVnd, 2010000000);
   });
-  it('excludes unavailable items immediately and closes an all-unavailable session without collecting money', async () => {
+  it('closes a session without payment after the customer cancels the unavailable item', async () => {
     const { service, serverStaff, baristaStaff } = createFixture();
     const created = await service.createOrder({ qrCode: 'QR-B01', items: [{ menuItemId: 'coffee', quantity: 2 }] });
     assert.equal(created.payload.mode, 'PENDING');
     if (created.payload.mode !== 'PENDING') return;
     const approved = await service.approvePendingRequest(created.payload.request.id, serverStaff);
     const unavailable = await service.markItemUnavailable(approved.order.items[0].id, 'Hết nguyên liệu', baristaStaff);
-    assert.equal(unavailable.order.totalVnd, 0);
+    assert.equal(unavailable.order.totalVnd, 60000);
+    await assert.rejects(
+      () => service.closeEmptySession(approved.session.id, serverStaff),
+      (error) =>
+        error instanceof ServiceError &&
+        error.code === 'UNRESOLVED_UNAVAILABLE_ITEMS',
+    );
+    const resolved = await service.updateOrderItem(
+      approved.order.id,
+      unavailable.item.id,
+      { cancel: true },
+      { sessionToken: approved.sessionToken },
+    );
+    assert.equal(resolved.order.totalVnd, 0);
     const closed = await service.closeEmptySession(approved.session.id, serverStaff);
     assert.equal(closed.session.status, 'CLOSED');
     assert.equal(closed.order?.status, 'CANCELLED');

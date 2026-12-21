@@ -34,7 +34,7 @@ Các lệnh chấm ở trên dùng Node `24.16.0`, npm `11.13.0` và trình duy�
 ### 03. Lập contract cho từng thay đổi
 
 - [x] Soạn [contract API](../docs/api/README.md) với xác thực, cấu trúc lỗi, bảng endpoint, ví dụ hiện hành và hành vi PA04 cho báo hết, hóa đơn, từ chối yêu cầu và tra cứu.
-- [ ] Review và commit contract áp dụng trước triển khai. Sau mốc này, thêm test HTTP cho lát cắt báo hết ở Task 04 và ghi ca đỏ đúng quy tắc trước khi sửa backend.
+- [x] Contract đã được review và commit tại `55b5205`. Ca HTTP cho lát cắt báo hết và kết quả chạy trước khi sửa backend được ghi ở Task 04.
 - **Kiểm đạt** — Mỗi request của lát cắt đang sửa có endpoint, quyền, dữ liệu, trạng thái, tác động lưu trữ, retry và ví dụ chạy được. Test đỏ đúng lý do trước triển khai với ca thiếu nghiệp vụ.
 - **Điểm bắt đầu** — `packages/contracts/src`, các router và `docs/API.md` trong lịch sử.
 - **Bằng chứng trước review** — Bảng API khớp đủ 36 endpoint hiện hành. Chạy 50 request HTTP trên PostgreSQL tạo riêng từ migration và seed, với kho yêu cầu tạm trong bộ nhớ. Kiểm mã HTTP, tổng đơn theo fixture và khoản thu baseline. Các ví dụ PA04 mới sẽ được kiểm bằng test HTTP sau commit contract.
@@ -45,9 +45,22 @@ Các lệnh chấm ở trên dùng Node `24.16.0`, npm `11.13.0` và trình duy�
 
 ### 04. Xử lý món báo hết theo phạm vi đã duyệt — F02
 
+- [x] Viết test HTTP theo [contract món báo hết](../docs/api/orders.md#task-04--món-báo-hết-chờ-khách-xác-nhận) và xác nhận test đỏ đúng quy tắc trên `55b5205`.
 - [ ] Đồng bộ trạng thái dòng, lý do, tổng tiền, điều kiện thu và đóng lượt của khách, KDS và POS. Báo hết đưa món vào chờ xử lý. Khách xác nhận hủy rồi mới loại tiền, chọn món khác bắt đầu một thao tác đặt mới.
 - **Kiểm đạt** — Chạy `TC-PC-02` và `TC-KH-06` với một món đã giao và một món báo hết, cả từ chờ pha lẫn đang pha. Chốt tiền bị khóa đến khi khách xác nhận hủy. Kiểm số tiền và dấu vết trước và sau khi xác nhận.
 - **Điểm bắt đầu** — `shared/order-totals.ts`, `modules/service/service.ts`, `modules/billing/service.ts` và Menu/POS/KDS.
+
+#### Kết quả chạy trước khi sửa nghiệp vụ
+
+| Ca | Thực tế trên bản hiện hành | Kỳ vọng theo contract |
+| --- | --- | --- |
+| `TC-PC-02` từ `CONFIRMED` và `PREPARING` | Tổng giảm ngay còn 60.000 ₫ | Giữ 95.000 ₫ đến khi khách xác nhận hủy |
+| `TC-TT-07` | Thu tiền trả 201 khi còn món báo hết | 409 `UNRESOLVED_UNAVAILABLE_ITEMS` |
+| `TC-TT-02` | Đóng lượt không thu trả 200 khi khách chưa xác nhận | 409 `UNRESOLVED_UNAVAILABLE_ITEMS` |
+| `TC-KH-06` | SERVER xác nhận thay khách trả 200. Body kết hợp hủy và đổi số lượng cũng trả 200 | Lần lượt trả 403 và 400, giữ nguyên dòng và audit |
+| `QD-08`, hóa đơn lịch sử | Tổng 60.000 ₫ và phiếu đã thu được giữ nguyên | Ca tương thích qua |
+
+`npm.cmd run test:integration` chạy với PostgreSQL và Redis cô lập, có 10 ca qua và 7 ca đỏ theo quy tắc trên. `npm.cmd test` có 35 ca API qua và 2 ca đỏ về tổng tiền và mã lỗi khi thu. `npm.cmd run test:web` qua 6/6 và `npm.cmd run typecheck` thành công. Các assertion xung đột với contract PA04 được cập nhật ở test baseline liên quan. Kỳ vọng cũ có thể đối chiếu trong Git trước commit này.
 
 ### 05. Chốt chờ thu và mở lại — F01
 

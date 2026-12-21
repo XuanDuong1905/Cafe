@@ -239,12 +239,6 @@ describe('BillingService & Router (TV2)', () => {
       makeOrderItem({ id: 'coffee', quantity: 2, unitPriceVnd: 30000 }),
       makeOrderItem({ id: 'tea', quantity: 1, unitPriceVnd: 35000 }),
       makeOrderItem({
-        id: 'out',
-        quantity: 1,
-        unitPriceVnd: 10000,
-        status: 'UNAVAILABLE',
-      }),
-      makeOrderItem({
         id: 'cancelled',
         quantity: 1,
         unitPriceVnd: 10000,
@@ -303,7 +297,7 @@ describe('BillingService & Router (TV2)', () => {
     }
   });
 
-  it('blocks all payment while a valid item is unserved, and rejects an all-excluded order', async () => {
+  it('blocks payment while a valid item is unserved or an unavailable item awaits cancellation', async () => {
     for (const status of ['CONFIRMED', 'PREPARING', 'READY'] as const) {
       const { service, repository, serverStaff } = createBillingFixture([
         makeOrderItem({ id: 'ready', status: 'SERVED' }),
@@ -333,7 +327,10 @@ describe('BillingService & Router (TV2)', () => {
           { orderId: 'ord-1', paymentMethod: 'CASH' },
           serverStaff,
         ),
-      (error) => error instanceof ServiceError && error.statusCode === 400,
+      (error) =>
+        error instanceof ServiceError &&
+        error.statusCode === 409 &&
+        error.code === 'UNRESOLVED_UNAVAILABLE_ITEMS',
     );
   });
 

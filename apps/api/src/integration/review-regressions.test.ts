@@ -20,6 +20,12 @@ import type {
   CreateOrderResponse,
   ApproveOrderResponse,
   OrderDto,
+  CloseEmptySessionResponse,
+  CreateInvoiceResponse,
+  KdsQueueResponse,
+  OrderInvoicesResponse,
+  OrderItemActionResponse,
+  UpdateOrderItemResponse,
   ApiError,
 } from '@cafe/contracts';
 
@@ -28,6 +34,7 @@ if (process.env.NODE_ENV !== 'test')
 const runtime = createApplication();
 let base = '';
 let staff: LoginResponse;
+let barista: LoginResponse;
 const tables: string[] = [];
 const dishes: string[] = [];
 const redis = process.env.REDIS_URL ? new Redis(process.env.REDIS_URL) : null;
@@ -85,6 +92,10 @@ before(async () => {
   );
   base = `http://127.0.0.1:${(runtime.server.address() as { port: number }).port}`;
   staff = await login();
+  barista = await request<LoginResponse>('/auth/login', {
+    username: 'barista',
+    password: 'Barista@123',
+  });
 });
 after(async () => {
   await runtime.prisma.$transaction(async (db) => {
@@ -245,6 +256,345 @@ test('money bounds reject pending, merged approvals, add-ons and edits with tran
   assert.equal(current.totalVnd, 2010000000);
   assert.equal(current.items.length, 3);
   assert.equal(current.items.find((line) => line.id === last.id)?.quantity, 1);
+});
+
+async function unavailableFixture(
+  options: {
+    withServedCoffee?: boolean;
+    fromPreparing?: boolean;
+  } = {},
+) {
+  const row = await table();
+  const tea = await runtime.prisma.menuItem.findUniqueOrThrow({
+    where: { code: 'TRA-DAO' },
+  });
+  const items = [{ menuItemId: tea.id, quantity: 1 }];
+  const withServedCoffee = options.withServedCoffee ?? true;
+  if (withServedCoffee) {
+    const coffee = await runtime.prisma.menuItem.findUniqueOrThrow({
+      where: { code: 'CA-PHE-SUA' },
+    });
+    items.push({ menuItemId: coffee.id, quantity: 2 });
+  }
+  const created = await pending(row.qrCode, items);
+  const approved = await request<ApproveOrderResponse>(
+    `/orders/${created.request.id}/approve`,
+    {},
+    staff.token,
+  );
+  const teaLine = approved.order.items.find(
+    (item) => item.menuItemId === tea.id,
+  );
+  assert.ok(teaLine);
+  if (withServedCoffee) {
+    const coffeeLine = approved.order.items.find(
+      (item) => item.menuItemId !== tea.id,
+    );
+    assert.ok(coffeeLine);
+    const coffeePath = `/order-items/${coffeeLine.id}`;
+    for (const status of ['PREPARING', 'READY']) {
+      await request(
+        `${coffeePath}/status`,
+        { status },
+        barista.token,
+        200,
+        'PATCH',
+      );
+    }
+    await request(`${coffeePath}/served`, {}, staff.token);
+  }
+  const teaPath = `/order-items/${teaLine.id}`;
+  if (options.fromPreparing) {
+    await request(
+      `${teaPath}/status`,
+      { status: 'PREPARING' },
+      barista.token,
+      200,
+      'PATCH',
+    );
+  }
+  return {
+    approved,
+    teaLine,
+    unavailablePath: `${teaPath}/unavailable`,
+    editPath: `/orders/${approved.order.id}/items/${teaLine.id}`,
+  };
+}
+
+const unavailableReason = 'Hết nguyên liệu';
+
+for (const initialStatus of ['CONFIRMED', 'PREPARING'] as const) {
+  test(`PA04 TC-PC-02: reporting a ${initialStatus} item keeps its amount until the customer cancels it`, async () => {
+    const { approved, teaLine, unavailablePath, editPath } =
+      await unavailableFixture({
+        fromPreparing: initialStatus === 'PREPARING',
+      });
+    const orderPath = `/orders/${approved.order.id}`;
+
+    const invalid = await request<ApiError>(
+      unavailablePath,
+      { reason: '   ' },
+      barista.token,
+      400,
+    );
+    assert.equal(invalid.code, 'VALIDATION_ERROR');
+    const before = await request<OrderDto>(
+      orderPath,
+      undefined,
+      undefined,
+      200,
+      'GET',
+      approved.sessionToken,
+    );
+    assert.equal(
+      before.items.find((item) => item.id === teaLine.id)?.status,
+      initialStatus,
+    );
+    assert.equal(before.totalVnd, 95000);
+
+    const reported = await request<OrderItemActionResponse>(
+      unavailablePath,
+      { reason: `  ${unavailableReason}  ` },
+      barista.token,
+    );
+    assert.equal(reported.item.status, 'UNAVAILABLE');
+    assert.equal(reported.item.unavailableReason, unavailableReason);
+    const queue = await request<KdsQueueResponse>(
+      '/service/kds/queue',
+      undefined,
+      barista.token,
+    );
+    assert.equal(
+      queue.queue.some((entry) => entry.item.id === teaLine.id),
+      false,
+    );
+    const pendingOrder = await request<OrderDto>(
+      orderPath,
+      undefined,
+      undefined,
+      200,
+      'GET',
+      approved.sessionToken,
+    );
+    assert.equal(
+      pendingOrder.items.find((item) => item.id === teaLine.id)
+        ?.unavailableReason,
+      unavailableReason,
+    );
+    assert.equal(
+      reported.order.totalVnd,
+      95000,
+      'reporting must not remove the tea from the total',
+    );
+    assert.equal(pendingOrder.totalVnd, 95000);
+    assert.equal(pendingOrder.paidVnd, 0);
+    assert.equal(pendingOrder.remainingVnd, 95000);
+
+    const cancelled = await request<UpdateOrderItemResponse>(
+      editPath,
+      { cancel: true },
+      undefined,
+      200,
+      'PATCH',
+      approved.sessionToken,
+    );
+    assert.equal(cancelled.item.status, 'CANCELLED');
+    assert.equal(cancelled.item.unavailableReason, unavailableReason);
+    assert.equal(cancelled.order.totalVnd, 60000);
+    assert.equal(cancelled.order.remainingVnd, 60000);
+    assert.equal(cancelled.auditLog.actorType, 'CUSTOMER');
+    const history = await runtime.prisma.orderItemAuditLog.findMany({
+      where: { orderItemId: teaLine.id },
+    });
+    assert.equal(history.length, initialStatus === 'PREPARING' ? 3 : 2);
+    assert.equal(
+      history.find((event) => event.action === 'MARK_UNAVAILABLE')?.reason,
+      unavailableReason,
+    );
+    assert.equal(
+      history.find((event) => event.action === 'CANCEL')?.actorType,
+      'CUSTOMER',
+    );
+  });
+}
+
+test('PA04 TC-TT-07: payment waits for cancellation of the reported item', async () => {
+  const { approved, unavailablePath, editPath } = await unavailableFixture();
+  await request(unavailablePath, { reason: unavailableReason }, barista.token);
+  const { id: orderId } = approved.order;
+  const body = { orderId, paymentMethod: 'CASH' };
+  const rejected = await request<ApiError>('/invoices', body, staff.token, 409);
+  assert.equal(rejected.code, 'UNRESOLVED_UNAVAILABLE_ITEMS');
+  const before = await request<OrderInvoicesResponse>(
+    `/orders/${orderId}/invoices`,
+    undefined,
+    staff.token,
+  );
+  assert.equal(before.invoices.length, 0);
+  assert.equal(before.paidVnd, 0);
+  assert.equal(before.remainingVnd, 95000);
+  const openOrder = await request<OrderDto>(
+    `/orders/${orderId}`,
+    undefined,
+    staff.token,
+  );
+  assert.equal(openOrder.status, 'OPEN');
+
+  await request(
+    editPath,
+    { cancel: true },
+    undefined,
+    200,
+    'PATCH',
+    approved.sessionToken,
+  );
+  const paid = await request<CreateInvoiceResponse>(
+    '/invoices',
+    body,
+    staff.token,
+    201,
+  );
+  assert.equal(paid.invoice.totalVnd, 60000);
+  assert.equal(paid.receipt.totalVnd, 60000);
+  assert.equal(paid.order.remainingVnd, 0);
+  assert.equal(paid.closedSession, true);
+});
+
+test('PA04 TC-TT-02: closing without payment waits for cancellation of the reported item', async () => {
+  const { approved, unavailablePath, editPath } = await unavailableFixture({
+    withServedCoffee: false,
+  });
+  await request(unavailablePath, { reason: unavailableReason }, barista.token);
+  const closePath = `/sessions/${approved.session.id}/close-empty`;
+  const rejected = await request<ApiError>(closePath, {}, staff.token, 409);
+  assert.equal(rejected.code, 'UNRESOLVED_UNAVAILABLE_ITEMS');
+  const before = await request<OrderDto>(
+    `/orders/${approved.order.id}`,
+    undefined,
+    undefined,
+    200,
+    'GET',
+    approved.sessionToken,
+  );
+  assert.equal(before.status, 'OPEN');
+  assert.equal(before.remainingVnd, 35000);
+
+  await request(
+    editPath,
+    { cancel: true },
+    undefined,
+    200,
+    'PATCH',
+    approved.sessionToken,
+  );
+  const closed = await request<CloseEmptySessionResponse>(
+    closePath,
+    {},
+    staff.token,
+  );
+  assert.equal(closed.session.status, 'CLOSED');
+  assert.equal(closed.order?.status, 'CANCELLED');
+  assert.equal(closed.order?.totalVnd, 0);
+  assert.equal(closed.table.status, 'EMPTY');
+  const invoices = await request<OrderInvoicesResponse>(
+    `/orders/${approved.order.id}/invoices`,
+    undefined,
+    staff.token,
+  );
+  assert.equal(invoices.invoices.length, 0);
+  assert.equal(invoices.paidVnd, 0);
+});
+
+test('PA04 TC-KH-06: the customer confirms cancellation of the reported item', async () => {
+  const { approved, unavailablePath, editPath, teaLine } =
+    await unavailableFixture({ withServedCoffee: false });
+  await request(unavailablePath, { reason: unavailableReason }, barista.token);
+  const denied = await request<ApiError>(
+    editPath,
+    { cancel: true },
+    staff.token,
+    403,
+    'PATCH',
+  );
+  assert.equal(denied.code, 'FORBIDDEN');
+  assert.equal(
+    await runtime.prisma.orderItemAuditLog.count({
+      where: { orderItemId: teaLine.id, action: 'CANCEL' },
+    }),
+    0,
+  );
+  const cancelled = await request<UpdateOrderItemResponse>(
+    editPath,
+    { cancel: true },
+    undefined,
+    200,
+    'PATCH',
+    approved.sessionToken,
+  );
+  assert.equal(cancelled.item.status, 'CANCELLED');
+  assert.equal(cancelled.auditLog.actorType, 'CUSTOMER');
+});
+
+test('PA04 TC-KH-06: cancellation rejects an accompanying edit', async () => {
+  const { approved, unavailablePath, editPath, teaLine } =
+    await unavailableFixture({ withServedCoffee: false });
+  await request(unavailablePath, { reason: unavailableReason }, barista.token);
+  const denied = await request<ApiError>(
+    editPath,
+    { cancel: true, quantity: 2 },
+    undefined,
+    400,
+    'PATCH',
+    approved.sessionToken,
+  );
+  assert.equal(denied.code, 'VALIDATION_ERROR');
+  const persisted = await runtime.prisma.orderItem.findUniqueOrThrow({
+    where: { id: teaLine.id },
+  });
+  assert.equal(persisted.status, 'UNAVAILABLE');
+  assert.equal(persisted.quantity, 1);
+});
+
+test('PA04 QD-08: a previously closed order preserves its invoice and totals', async () => {
+  const { approved, unavailablePath, editPath, teaLine } =
+    await unavailableFixture();
+  await request(unavailablePath, { reason: unavailableReason }, barista.token);
+  await request(
+    editPath,
+    { cancel: true },
+    undefined,
+    200,
+    'PATCH',
+    approved.sessionToken,
+  );
+  const { id: orderId } = approved.order;
+  const paid = await request<CreateInvoiceResponse>(
+    '/invoices',
+    { orderId, paymentMethod: 'CASH' },
+    staff.token,
+    201,
+  );
+  // Under the old rule, payment could close an order with an unresolved line.
+  await runtime.prisma.orderItem.update({
+    where: { id: teaLine.id },
+    data: { status: 'UNAVAILABLE' },
+  });
+
+  const legacy = await request<OrderDto>(
+    `/orders/${orderId}`,
+    undefined,
+    staff.token,
+  );
+  assert.equal(legacy.status, 'PAID');
+  assert.equal(legacy.totalVnd, 60000);
+  assert.equal(legacy.paidVnd, 60000);
+  assert.equal(legacy.remainingVnd, 0);
+  const history = await request<OrderInvoicesResponse>(
+    `/orders/${orderId}/invoices`,
+    undefined,
+    staff.token,
+  );
+  assert.deepEqual(history.invoices[0].receipt, paid.receipt);
 });
 
 test('logout disconnects only its own session and preserves other staff realtime', async () => {
