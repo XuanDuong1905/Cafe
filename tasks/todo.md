@@ -33,9 +33,11 @@ Các lệnh chấm ở trên dùng Node `24.16.0`, npm `11.13.0` và trình duy�
 
 ### 03. Lập contract cho từng thay đổi
 
-- [ ] Tạo `docs/api/README.md` với xác thực, cấu trúc lỗi và bảng endpoint. Viết đặc tả từng resource, ví dụ chạy được và ca từ chối. Ưu tiên báo hết và hóa đơn, rồi thêm từng phần cho từ chối yêu cầu và tra cứu. Review và commit bản contract áp dụng trước prompt triển khai endpoint. Viết test HTTP theo contract trước phần triển khai backend.
+- [x] Soạn [contract API](../docs/api/README.md) với xác thực, cấu trúc lỗi, bảng endpoint, ví dụ hiện hành và hành vi PA04 cho báo hết, hóa đơn, từ chối yêu cầu và tra cứu.
+- [ ] Review và commit contract áp dụng trước triển khai. Sau mốc này, thêm test HTTP cho lát cắt báo hết ở Task 04 và ghi ca đỏ đúng quy tắc trước khi sửa backend.
 - **Kiểm đạt** — Mỗi request của lát cắt đang sửa có endpoint, quyền, dữ liệu, trạng thái, tác động lưu trữ, retry và ví dụ chạy được. Test đỏ đúng lý do trước triển khai với ca thiếu nghiệp vụ.
 - **Điểm bắt đầu** — `packages/contracts/src`, các router và `docs/API.md` trong lịch sử.
+- **Bằng chứng trước review** — Bảng API khớp đủ 36 endpoint hiện hành. Chạy 50 request HTTP trên PostgreSQL tạo riêng từ migration và seed, với kho yêu cầu tạm trong bộ nhớ. Kiểm mã HTTP, tổng đơn theo fixture và khoản thu baseline. Các ví dụ PA04 mới sẽ được kiểm bằng test HTTP sau commit contract.
 
 **Kiểm ở cuối mốc 1** — Chạy typecheck/build, ghi các ca test đỏ và nguyên nhân, đối chiếu quyết định cho F01/F02.
 
