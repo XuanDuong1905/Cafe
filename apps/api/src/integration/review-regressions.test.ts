@@ -25,6 +25,7 @@ import type {
   KdsQueueResponse,
   OrderInvoicesResponse,
   OrderItemActionResponse,
+  TableDto,
   UpdateOrderItemResponse,
   ApiError,
 } from '@cafe/contracts';
@@ -45,6 +46,7 @@ async function request<T>(
   status = 200,
   method = body === undefined ? 'GET' : 'POST',
   session?: string,
+  idempotencyKey?: string,
 ): Promise<T> {
   const response = await fetch(base + '/api' + path, {
     method,
@@ -52,6 +54,7 @@ async function request<T>(
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(session ? { 'x-session-token': session } : {}),
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -258,6 +261,14 @@ test('money bounds reject pending, merged approvals, add-ons and edits with tran
   assert.equal(current.items.find((line) => line.id === last.id)?.quantity, 1);
 });
 
+async function serveItem(itemId: string) {
+  const path = `/order-items/${itemId}`;
+  for (const status of ['PREPARING', 'READY']) {
+    await request(`${path}/status`, { status }, barista.token, 200, 'PATCH');
+  }
+  await request(`${path}/served`, {}, staff.token);
+}
+
 async function unavailableFixture(
   options: {
     withServedCoffee?: boolean;
@@ -291,17 +302,7 @@ async function unavailableFixture(
       (item) => item.menuItemId !== tea.id,
     );
     assert.ok(coffeeLine);
-    const coffeePath = `/order-items/${coffeeLine.id}`;
-    for (const status of ['PREPARING', 'READY']) {
-      await request(
-        `${coffeePath}/status`,
-        { status },
-        barista.token,
-        200,
-        'PATCH',
-      );
-    }
-    await request(`${coffeePath}/served`, {}, staff.token);
+    await serveItem(coffeeLine.id);
   }
   const teaPath = `/order-items/${teaLine.id}`;
   if (options.fromPreparing) {
@@ -595,6 +596,312 @@ test('PA04 QD-08: a previously closed order preserves its invoice and totals', a
     staff.token,
   );
   assert.deepEqual(history.invoices[0].receipt, paid.receipt);
+});
+
+type PendingInvoice = {
+  id: string;
+  status: 'PENDING';
+  totalVnd: number;
+};
+type CheckoutResponse = {
+  invoice: PendingInvoice;
+  order: OrderDto;
+  table: TableDto;
+};
+type CancelCheckoutResponse = Omit<CheckoutResponse, 'invoice'> & {
+  invoice: Omit<PendingInvoice, 'status'> & {
+    status: 'CANCELLED';
+    reason: string;
+    cancelledByStaffId: string;
+  };
+};
+type CheckoutHistory = OrderInvoicesResponse & {
+  pendingInvoice: PendingInvoice | null;
+  cancelledInvoices: CancelCheckoutResponse['invoice'][];
+};
+type SettlementResponse = CreateInvoiceResponse & {
+  invoice: CreateInvoiceResponse['invoice'] & { status: 'PAID' };
+};
+
+async function readyToCheckout() {
+  const { approved, teaLine } = await unavailableFixture();
+  await serveItem(teaLine.id);
+  return approved;
+}
+
+function postInvoice<T>(
+  path: string,
+  body: object = {},
+  options: { status?: number; key?: string | null; token?: string } = {},
+) {
+  const { status = 200, key = randomUUID(), token = staff.token } = options;
+  return request<T>(
+    path,
+    body,
+    token,
+    status,
+    'POST',
+    undefined,
+    key ?? undefined,
+  );
+}
+
+test('PA04 TC-TT-07: checkout declines an order with an undelivered item', async () => {
+  const { approved } = await unavailableFixture();
+  const { id } = approved.order;
+  const rejected = await postInvoice<ApiError>(
+    `/orders/${id}/invoices`,
+    {},
+    { status: 409 },
+  );
+  assert.equal(rejected.code, 'INVALID_STATE_TRANSITION');
+  const order = await request<OrderDto>(
+    `/orders/${id}`,
+    undefined,
+    staff.token,
+  );
+  assert.equal(order.status, 'OPEN');
+  const history = await request<CheckoutHistory>(
+    `/orders/${id}/invoices`,
+    undefined,
+    staff.token,
+  );
+  assert.equal(history.pendingInvoice, null);
+  assert.equal(history.paidVnd, 0);
+  assert.equal(history.remainingVnd, 95000);
+});
+
+test('PA04 TC-PC-02: checkout waits for resolution of a reported item', async () => {
+  const { approved, unavailablePath, editPath } = await unavailableFixture();
+  await request(unavailablePath, { reason: unavailableReason }, barista.token);
+  const path = `/orders/${approved.order.id}/invoices`;
+  const rejected = await postInvoice<ApiError>(path, {}, { status: 409 });
+  assert.equal(rejected.code, 'UNRESOLVED_UNAVAILABLE_ITEMS');
+  await request(
+    editPath,
+    { cancel: true },
+    undefined,
+    200,
+    'PATCH',
+    approved.sessionToken,
+  );
+  const checkout = await postInvoice<CheckoutResponse>(
+    path,
+    {},
+    { status: 201 },
+  );
+  assert.equal(checkout.invoice.status, 'PENDING');
+  assert.equal(checkout.invoice.totalVnd, 60000);
+});
+
+test('PA04 TC-TT-02: checkout locks customer changes until staff cancels it', async () => {
+  const { order, sessionToken } = await readyToCheckout();
+  const orderPath = `/orders/${order.id}`;
+  const historyPath = `${orderPath}/invoices`;
+  const key = randomUUID();
+  const awaiting = await postInvoice<CheckoutResponse>(
+    historyPath,
+    {},
+    { status: 201, key },
+  );
+  assert.equal(awaiting.invoice.status, 'PENDING');
+  assert.equal(awaiting.invoice.totalVnd, 95000);
+  assert.equal(awaiting.order.status, 'PAYMENT_PENDING');
+  assert.equal(awaiting.table.status, 'PAYMENT_PENDING');
+  assert.equal(awaiting.order.paidVnd, 0);
+  assert.ok(awaiting.order.items.every((item) => item.paidQuantity === 0));
+
+  const invalidKey = await postInvoice<ApiError>(
+    historyPath,
+    {},
+    { key: null, status: 400 },
+  );
+  assert.equal(invalidKey.code, 'VALIDATION_ERROR');
+  const denied = await postInvoice<ApiError>(
+    historyPath,
+    {},
+    { token: barista.token, status: 403 },
+  );
+  assert.equal(denied.code, 'FORBIDDEN');
+  const existing = await request<CheckoutHistory>(
+    historyPath,
+    undefined,
+    staff.token,
+  );
+  assert.equal(existing.pendingInvoice?.id, awaiting.invoice.id);
+  assert.equal(existing.invoices.length, 0);
+  assert.equal(existing.remainingVnd, 95000);
+
+  const { id: itemId, menuItemId } = order.items[0];
+  const addBody = { items: [{ menuItemId, quantity: 1 }] };
+  const locked = await request<ApiError>(
+    `${orderPath}/items`,
+    addBody,
+    undefined,
+    409,
+    'POST',
+    sessionToken,
+  );
+  assert.equal(locked.code, 'ORDER_LOCKED_FOR_PAYMENT');
+  for (const body of [{ note: 'Ít đá' }, { cancel: true }]) {
+    const rejected = await request<ApiError>(
+      `${orderPath}/items/${itemId}`,
+      body,
+      undefined,
+      409,
+      'PATCH',
+      sessionToken,
+    );
+    assert.equal(rejected.code, 'ORDER_LOCKED_FOR_PAYMENT');
+  }
+
+  const reason = 'Khách muốn gọi thêm';
+  const cancelled = await postInvoice<CancelCheckoutResponse>(
+    `/invoices/${awaiting.invoice.id}/cancel`,
+    { reason },
+  );
+  assert.equal(cancelled.invoice.status, 'CANCELLED');
+  assert.equal(cancelled.invoice.reason, reason);
+  assert.equal(cancelled.invoice.cancelledByStaffId, staff.user.id);
+  assert.equal(cancelled.order.status, 'OPEN');
+  assert.equal(cancelled.table.status, 'OCCUPIED');
+  const history = await request<CheckoutHistory>(
+    historyPath,
+    undefined,
+    staff.token,
+  );
+  assert.equal(history.pendingInvoice, null);
+  assert.equal(history.paidVnd, 0);
+  assert.equal(history.cancelledInvoices[0]?.id, awaiting.invoice.id);
+
+  const updated = await request<OrderDto>(
+    `${orderPath}/items`,
+    addBody,
+    undefined,
+    201,
+    'POST',
+    sessionToken,
+  );
+  assert.equal(updated.id, order.id);
+  assert.equal(updated.items.length, order.items.length + 1);
+  assert.equal(updated.totalVnd, 95000 + order.items[0].unitPriceVnd);
+  const replay = await postInvoice<CheckoutResponse>(
+    historyPath,
+    {},
+    { status: 201, key },
+  );
+  assert.deepEqual(replay, awaiting);
+});
+
+test('PA04 TC-TT-02: concurrent checkouts create one pending invoice', async () => {
+  const { order } = await readyToCheckout();
+  const path = `/api/orders/${order.id}/invoices`;
+  const attempts = await Promise.all(
+    [randomUUID(), randomUUID()].map((key) =>
+      fetch(base + path, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${staff.token}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': key,
+        },
+        body: '{}',
+      }),
+    ),
+  );
+  assert.deepEqual(
+    attempts.map((response) => response.status).sort(),
+    [201, 409],
+  );
+  const winner = attempts.find((response) => response.status === 201)!;
+  const { invoice } = (await winner.json()) as CheckoutResponse;
+  const history = await request<CheckoutHistory>(
+    `/orders/${order.id}/invoices`,
+    undefined,
+    staff.token,
+  );
+  assert.equal(history.pendingInvoice?.id, invoice.id);
+  assert.equal(history.invoices.length, 0);
+  assert.equal(history.paidVnd, 0);
+});
+
+test('PA04 TC-TT-08: confirmation with the same key collects only once', async () => {
+  const { order, sessionToken } = await readyToCheckout();
+  const historyPath = `/orders/${order.id}/invoices`;
+  const checkout = await postInvoice<CheckoutResponse>(
+    historyPath,
+    {},
+    { status: 201 },
+  );
+  const { id: invoiceId } = checkout.invoice;
+  const confirmPath = `/invoices/${invoiceId}/confirm`;
+  const key = randomUUID();
+  const body = { paymentMethod: 'CASH' };
+  const paid = await postInvoice<SettlementResponse>(confirmPath, body, {
+    key,
+  });
+  assert.equal(paid.invoice.id, invoiceId);
+  assert.equal(paid.invoice.status, 'PAID');
+  assert.equal(paid.receipt.totalVnd, 95000);
+  assert.equal(paid.order.status, 'PAID');
+  assert.equal(paid.order.remainingVnd, 0);
+  assert.ok(
+    paid.order.items.every((item) => item.paidQuantity === item.quantity),
+  );
+  assert.equal(paid.session.status, 'CLOSED');
+  assert.equal(paid.table.status, 'EMPTY');
+  assert.equal(paid.closedSession, true);
+  await request(
+    `/orders/${order.id}`,
+    undefined,
+    undefined,
+    403,
+    'GET',
+    sessionToken,
+  );
+  assert.deepEqual(
+    await postInvoice<SettlementResponse>(confirmPath, body, { key }),
+    paid,
+  );
+  const changed = await postInvoice<ApiError>(
+    confirmPath,
+    { paymentMethod: 'BANK_TRANSFER' },
+    { key, status: 409 },
+  );
+  assert.equal(changed.code, 'IDEMPOTENCY_CONFLICT');
+  const cancelled = await postInvoice<ApiError>(
+    `/invoices/${invoiceId}/cancel`,
+    { reason: 'Thử hủy sau thu' },
+    { status: 409 },
+  );
+  assert.equal(cancelled.code, 'INVALID_STATE_TRANSITION');
+  const history = await request<CheckoutHistory>(
+    historyPath,
+    undefined,
+    staff.token,
+  );
+  assert.equal(history.pendingInvoice, null);
+  assert.equal(history.invoices.length, 1);
+  assert.equal(history.invoices[0].id, invoiceId);
+  assert.equal(history.paidVnd, 95000);
+});
+
+test('PA04 TC-TT-02: legacy payment endpoint rejects a new collection', async () => {
+  const { order } = await readyToCheckout();
+  const rejected = await postInvoice<ApiError>(
+    '/invoices',
+    { orderId: order.id, paymentMethod: 'CASH' },
+    { status: 409 },
+  );
+  assert.equal(rejected.code, 'PAYMENT_CONFIRMATION_REQUIRED');
+  const history = await request<CheckoutHistory>(
+    `/orders/${order.id}/invoices`,
+    undefined,
+    staff.token,
+  );
+  assert.equal(history.invoices.length, 0);
+  assert.equal(history.paidVnd, 0);
+  assert.equal(history.pendingInvoice, null);
 });
 
 test('logout disconnects only its own session and preserves other staff realtime', async () => {

@@ -70,9 +70,14 @@ Các lệnh chấm ở trên dùng Node `24.16.0`, npm `11.13.0` và trình duy�
 
 ### 05. Chốt chờ thu và mở lại — F01
 
+- [x] Viết test HTTP theo [contract hóa đơn](../docs/api/billing.md) và xác nhận RED trên `c525c9e`. Các ca kiểm chốt khi chưa giao đủ, món báo hết, khóa sửa đơn, hủy chốt, chốt đồng thời, xác nhận thu lặp và chặn khoản thu mới qua API cũ.
 - [ ] Triển khai luồng chốt toàn bộ, xác nhận thu hoặc hủy hóa đơn chờ để mở lại. Hiển thị lý do khóa ngay cạnh thao tác gọi thêm, sửa và hủy món.
 - **Kiểm đạt** — Kiểm khi còn món chưa giao, khi đủ điều kiện, khi khách muốn gọi thêm và khi toàn món đã hủy. Đối chiếu trạng thái, số hóa đơn và tổng trước/sau.
 - **Điểm bắt đầu** — billing/service và router, schema Prisma, POS và Menu. Phụ thuộc 01–04.
+
+`npm.cmd test` qua 43/43. `npm.cmd run test:integration` chạy với PostgreSQL và Redis cô lập, có 17 ca qua và 6 ca RED. Năm ca chạm bước chốt nhận 404 từ `POST /orders/:orderId/invoices` do endpoint chưa được triển khai. Ca còn lại nhận 201 từ `POST /invoices` cho khoản thu mới, trong khi contract Task 05 yêu cầu 409 `PAYMENT_CONFIRMATION_REQUIRED`. [Test Task 05](../apps/api/src/integration/review-regressions.test.ts)
+
+Khi chuyển luồng thu, cập nhật các fixture baseline đang gọi API thu một bước sang chốt và xác nhận. Các kiểm tra tổng tiền, snapshot phiếu, retry, phân quyền và đóng lượt vẫn là tiêu chí nghiệm thu.
 
 ### 06. Thu theo món/số lượng và đối soát — F01
 
