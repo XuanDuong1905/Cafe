@@ -26,8 +26,11 @@ import type {
   CreateInvoiceResponse,
   InvoiceCheckoutResponse,
   KdsQueueResponse,
+  OrderDetailResponse,
   OrderInvoicesResponse,
   OrderItemActionResponse,
+  OrdersReportResponse,
+  RevenueReportResponse,
   TableDto,
   UpdateOrderItemResponse,
   ApiError,
@@ -609,6 +612,36 @@ test('PA04 QD-08: a previously closed order preserves its invoice and totals', a
   });
   assert.equal(replay.invoice.id, paid.invoice.id);
   assert.deepEqual(replay.receipt, paid.receipt);
+
+  await runtime.prisma.table.update({
+    where: { id: approved.order.tableId },
+    data: { name: 'Bàn đổi tên sau khi thu' },
+  });
+  const manager = await request<LoginResponse>('/auth/login', {
+    username: 'manager',
+    password: 'Manager@123',
+  });
+  const details = await request<OrderDetailResponse>(
+    `/reports/orders/${orderId}`,
+    undefined,
+    manager.token,
+  );
+  assert.equal(details.table.name, 'Bàn đổi tên sau khi thu');
+  assert.equal(details.paidVnd, 60000);
+  assert.equal(details.invoiceCount, 1);
+  assert.equal(details.invoices[0].id, paid.invoice.id);
+  assert.deepEqual(details.invoices[0].receipt, paid.receipt);
+  const paidDay = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+  }).format(new Date(paid.invoice.paidAt));
+  const report = await request<RevenueReportResponse>(
+    `/reports/revenue?from=${paidDay}&to=${paidDay}`,
+    undefined,
+    manager.token,
+  );
+  const legacyRevenue = report.orders.find((order) => order.id === orderId);
+  assert.equal(legacyRevenue?.collectedVndInPeriod, 60000);
+  assert.equal(legacyRevenue.invoiceCount, 1);
 });
 
 type PendingInvoice = {
@@ -1250,6 +1283,179 @@ test('PA04 TC-TT-08: the same partial checkout key accepts reordered allocations
   assert.deepEqual(history.pendingInvoice, pending.invoice);
   assert.equal(history.paidVnd, 0);
   assert.deepEqual(history.invoices, []);
+});
+
+test('PA04 TC-QT-02/07: posts split receipts on their Vietnam payment dates and completes the order once', async (context) => {
+  const manager = await request<LoginResponse>('/auth/login', {
+    username: 'manager',
+    password: 'Manager@123',
+  });
+  const firstDay = '2026-12-20';
+  const finalDay = '2026-12-21';
+  const orderDay = '2026-12-19';
+  const report = (from: string, to = from) =>
+    request<RevenueReportResponse>(
+      `/reports/revenue?from=${from}&to=${to}`,
+      undefined,
+      manager.token,
+    );
+  const baseline = await report(firstDay, finalDay);
+  const { order } = await readyToCheckout();
+  await runtime.prisma.order.update({
+    where: { id: order.id },
+    data: { createdAt: new Date(`${orderDay}T12:00:00+07:00`) },
+  });
+  const coffee = order.items.find((item) => item.unitPriceVnd === 30000);
+  assert.ok(coffee);
+  const allocations = [{ orderItemId: coffee.id, quantity: 1 }];
+  let paidAt = Date.parse(`${firstDay}T23:59:59.999+07:00`);
+  const billing = new BillingService({
+    repository: new PrismaBillingRepository(runtime.prisma),
+    now: () => paidAt,
+  });
+
+  const cancelled = await billing.checkoutOrder(
+    order.id,
+    staff.user,
+    randomUUID(),
+    allocations,
+  );
+  assert.deepEqual(await report(firstDay, finalDay), baseline);
+  await billing.cancelCheckout(
+    cancelled.invoice.id,
+    'Khách muốn chốt lại',
+    staff.user,
+    randomUUID(),
+  );
+  assert.deepEqual(await report(firstDay, finalDay), baseline);
+
+  const partial = await billing.checkoutOrder(
+    order.id,
+    staff.user,
+    randomUUID(),
+    allocations,
+  );
+  const firstKey = randomUUID();
+  const first = await billing.confirmCheckout(
+    partial.invoice.id,
+    'CASH',
+    staff.user,
+    firstKey,
+  );
+  assert.equal(first.invoice.paidAt, '2026-12-20T16:59:59.999Z');
+  assert.equal(first.invoice.totalVnd, 30000);
+  assert.equal(first.closedSession, false);
+  const whileOpen = await report(firstDay);
+  const openEntry = whileOpen.orders.find((item) => item.id === order.id);
+  assert.equal(openEntry?.status, 'OPEN');
+  assert.equal(openEntry.paidVnd, 30000);
+  assert.equal(openEntry.collectedVndInPeriod, 30000);
+  assert.equal(openEntry.invoiceCount, 1);
+  assert.equal(whileOpen.totalRevenueVnd, baseline.daily[0].revenueVnd + 30000);
+  assert.equal(whileOpen.paymentCount, baseline.daily[0].paymentCount + 1);
+  assert.equal(
+    whileOpen.completedOrderCount,
+    baseline.daily[0].completedOrderCount,
+  );
+
+  const remainder = await billing.checkoutOrder(
+    order.id,
+    staff.user,
+    randomUUID(),
+  );
+  paidAt = Date.parse(`${finalDay}T00:00:00.000+07:00`);
+  const final = await billing.confirmCheckout(
+    remainder.invoice.id,
+    'BANK_TRANSFER',
+    staff.user,
+    randomUUID(),
+  );
+  assert.equal(final.invoice.paidAt, '2026-12-20T17:00:00.000Z');
+  assert.equal(final.invoice.totalVnd, 65000);
+  assert.equal(final.closedSession, true);
+  assert.deepEqual(
+    await billing.confirmCheckout(
+      partial.invoice.id,
+      'CASH',
+      staff.user,
+      firstKey,
+    ),
+    first,
+  );
+
+  const bothDays = await report(firstDay, finalDay);
+  assert.equal(bothDays.timezone, '+07:00');
+  assert.equal(bothDays.totalRevenueVnd, baseline.totalRevenueVnd + 95000);
+  assert.equal(bothDays.paymentCount, baseline.paymentCount + 2);
+  assert.equal(bothDays.completedOrderCount, baseline.completedOrderCount + 1);
+  assert.deepEqual(bothDays.daily, [
+    {
+      date: firstDay,
+      revenueVnd: baseline.daily[0].revenueVnd + 30000,
+      paymentCount: baseline.daily[0].paymentCount + 1,
+      completedOrderCount: baseline.daily[0].completedOrderCount,
+    },
+    {
+      date: finalDay,
+      revenueVnd: baseline.daily[1].revenueVnd + 65000,
+      paymentCount: baseline.daily[1].paymentCount + 1,
+      completedOrderCount: baseline.daily[1].completedOrderCount + 1,
+    },
+  ]);
+  const closedEntry = bothDays.orders.find((item) => item.id === order.id);
+  assert.equal(closedEntry?.status, 'PAID');
+  assert.equal(closedEntry.paidVnd, 95000);
+  assert.equal(closedEntry.collectedVndInPeriod, 95000);
+  assert.equal(closedEntry.invoiceCount, 2);
+  for (const [day, amount] of [
+    [firstDay, 30000],
+    [finalDay, 65000],
+  ] as const) {
+    const oneDay = await report(day);
+    const entry = oneDay.orders.find((item) => item.id === order.id);
+    assert.equal(entry?.collectedVndInPeriod, amount);
+    assert.equal(entry.paidVnd, 95000);
+    assert.equal(entry.invoiceCount, 1);
+  }
+
+  const details = await request<OrderDetailResponse>(
+    `/reports/orders/${order.id}`,
+    undefined,
+    manager.token,
+  );
+  assert.deepEqual(
+    details.invoices.map(({ id, totalVnd }) => ({ id, totalVnd })),
+    [
+      { id: first.invoice.id, totalVnd: 30000 },
+      { id: final.invoice.id, totalVnd: 65000 },
+    ],
+  );
+  const listOn = (day: string) =>
+    request<OrdersReportResponse>(
+      `/reports/orders?from=${day}&to=${day}&tableId=${order.tableId}`,
+      undefined,
+      manager.token,
+    );
+  assert.deepEqual(
+    (await listOn(orderDay)).items.map((item) => item.id),
+    [order.id],
+  );
+  assert.deepEqual((await listOn(finalDay)).items, []);
+  const empty = await report('2000-01-01');
+  assert.equal(empty.totalRevenueVnd, 0);
+  assert.equal(empty.paymentCount, 0);
+  assert.equal(empty.completedOrderCount, 0);
+  assert.deepEqual(empty.orders, []);
+  const backwards = await request<ApiError>(
+    `/reports/revenue?from=${finalDay}&to=${firstDay}`,
+    undefined,
+    manager.token,
+    400,
+  );
+  assert.equal(backwards.code, 'VALIDATION_ERROR');
+  context.diagnostic(
+    `Order ${order.id}: ${first.invoice.id} collected 30000 on ${firstDay}; ${final.invoice.id} collected 65000 on ${finalDay}`,
+  );
 });
 
 test('logout disconnects only its own session and preserves other staff realtime', async () => {

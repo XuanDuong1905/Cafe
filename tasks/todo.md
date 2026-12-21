@@ -90,7 +90,7 @@ Khi chuyển luồng thu, cập nhật các fixture baseline đang gọi API thu
 - [x] Viết test HTTP theo [contract hóa đơn](../docs/api/billing.md) và xác nhận RED trên `21837c8`. Các ca `TC-TT-03/07/08` kiểm thu riêng 30.000 ₫ rồi thu nốt 65.000 ₫, từ chối phân bổ sai, hai phục vụ tách đồng thời và gửi lại cùng mã với thứ tự dòng khác.
 - [x] Triển khai API chốt và thu theo phân bổ từ phần đã giao. Chặn vượt số lượng chưa trả và chỉ đóng lượt sau khi thu đủ.
 - [x] Bổ sung thao tác chọn số lượng và thu đợt đầu, đợt cuối trên POS.
-- [ ] Kiểm báo cáo theo thời điểm thu và lịch sử dữ liệu cũ.
+- [x] Kiểm báo cáo theo thời điểm thu và lịch sử dữ liệu cũ.
 - **Kiểm đạt** — Kịch bản 95.000 ₫ thu 30.000 ₫ giữ bàn mở, thu nốt 65.000 ₫ đóng bàn, gửi lại cùng yêu cầu giữ nguyên khoản thu. Chạy ca hai phục vụ và kiểm ngày thu ở `TC-TT-03/07/08`, `TC-QT-02/07`.
 - **Điểm bắt đầu** — billing/service, Prisma, POS và reports. Phụ thuộc 05 và contract được duyệt.
 
@@ -102,7 +102,16 @@ Sau khi triển khai API, `npm.cmd run test:e2e` qua 27 ca HTTP trên PostgreSQL
 
 Sau khi nối POS, `npm.cmd run test:e2e` qua 27 ca HTTP và 12 ca Chromium. Ca `QR-B05` chọn số lượng bằng form, đối chiếu hóa đơn riêng sau khi ngắt phản hồi chốt, hủy và chốt lại, thu 30.000 ₫ khi món khác đang pha, chặn chọn quá số lượng còn lại rồi thu nốt 65.000 ₫ và mở lịch sử hai khoản. Form tách đã thử Space, Tab và Shift+Tab, vùng nhập cao ít nhất 44 px và trang không cuộn ngang tại 320, 360, 768, 1024, 1280 và 1440 CSS px. [Ca Chromium Task 06](../tests/browser/service-flow.spec.ts#L413)
 
-**Kiểm ở cuối mốc 2** — Chạy luồng QR tới doanh thu với một hoặc nhiều hóa đơn theo phạm vi đã duyệt. Lưu ID và số tiền mỗi bước.
+Ca `TC-QT-02/07` dùng đồng hồ kiểm thử và đọc báo cáo qua HTTP trên PostgreSQL cô lập. Hai khoản của đơn `cmxxde5s500a4qufcuupr2zy9` rơi vào hai ngày theo giờ Việt Nam, dù cùng ngày UTC.
+
+| Thời điểm xác nhận thu (+07:00) | Hóa đơn trong lần chạy | Số thu | Đơn hoàn tất tăng thêm |
+| --- | --- | ---: | ---: |
+| 20/12/2026 23:59:59.999 | `0cbb2339-5867-484c-9176-458db5b82efa` | 30.000 ₫ | 0 |
+| 21/12/2026 00:00:00.000 | `a7d49efe-6766-4d35-b1af-14db462de4ac` | 65.000 ₫ | 1 |
+
+Báo cáo cộng đúng 95.000 ₫ từ hai khoản đã thu. Hóa đơn chờ, lần hủy và lần gửi lại cùng mã giữ nguyên doanh thu. Tra cứu tìm được đơn theo ngày tạo 19/12. Ca `QD-08` xác nhận phiếu cũ 60.000 ₫ vẫn đọc và phát lại được. Sau khi đổi tên bàn, chi tiết đơn hiển thị tên mới còn phiếu lưu giữ tên ban đầu. [Ca doanh thu](../apps/api/src/integration/review-regressions.test.ts#L1288) · [Ca hóa đơn cũ](../apps/api/src/integration/review-regressions.test.ts#L566)
+
+**Kiểm ở cuối mốc 2** — Luồng QR tới doanh thu đã qua cho chốt toàn bộ và thu hai đợt. `npm.cmd run test:e2e` qua 28 ca HTTP và 12 ca Chromium. `npm.cmd run typecheck`, `npm.cmd test` (43 ca) và `npm.cmd run build` đều thành công.
 
 ## Mốc 3 — Hoàn thiện thao tác theo vai trò
 
