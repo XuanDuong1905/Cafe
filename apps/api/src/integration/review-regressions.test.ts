@@ -917,6 +917,341 @@ test('PA04 TC-TT-02: legacy payment endpoint rejects a new collection', async ()
   assert.equal(history.pendingInvoice, null);
 });
 
+test('PA04 TC-TT-03/07: a 30,000 VND partial payment keeps the session open until the remaining 65,000 VND is paid', async () => {
+  const { approved, teaLine, editPath } = await unavailableFixture({
+    fromPreparing: true,
+  });
+  const { order, sessionToken } = approved;
+  const coffee = order.items.find((item) => item.id !== teaLine.id)!;
+  const orderPath = `/orders/${order.id}`;
+  const historyPath = `${orderPath}/invoices`;
+  const partial = await postInvoice<InvoiceCheckoutResponse>(
+    historyPath,
+    { allocations: [{ orderItemId: coffee.id, quantity: 1 }] },
+    { status: 201 },
+  );
+  assert.equal(partial.invoice.status, 'PENDING');
+  assert.equal(partial.invoice.totalVnd, 30000);
+  assert.deepEqual(
+    partial.invoice.allocations.map(
+      ({ orderItemId, quantity, unitPriceVnd }) => ({
+        orderItemId,
+        quantity,
+        unitPriceVnd,
+      }),
+    ),
+    [{ orderItemId: coffee.id, quantity: 1, unitPriceVnd: 30000 }],
+  );
+  assert.equal(partial.order.status, 'PAYMENT_PENDING');
+  assert.equal(partial.table.status, 'PAYMENT_PENDING');
+  assert.equal(partial.order.totalVnd, 95000);
+  assert.equal(partial.order.paidVnd, 0);
+  assert.ok(partial.order.items.every((item) => item.paidQuantity === 0));
+  for (const body of [{ note: 'Ít đá' }, { cancel: true }]) {
+    const locked = await request<ApiError>(
+      editPath,
+      body,
+      undefined,
+      409,
+      'PATCH',
+      sessionToken,
+    );
+    assert.equal(locked.code, 'ORDER_LOCKED_FOR_PAYMENT');
+  }
+
+  const firstPath = `/invoices/${partial.invoice.id}`;
+  const cash = { paymentMethod: 'CASH' };
+  const key = randomUUID();
+  const first = await postInvoice<SettlementResponse>(
+    `${firstPath}/confirm`,
+    cash,
+    { key },
+  );
+  assert.equal(first.invoice.id, partial.invoice.id);
+  assert.equal(first.invoice.status, 'PAID');
+  assert.equal(first.receipt.totalVnd, 30000);
+  assert.equal(first.receipt.statusLabel, 'Đã thu hóa đơn');
+  assert.equal(first.order.status, 'OPEN');
+  assert.equal(first.order.paidVnd, 30000);
+  assert.equal(first.order.remainingVnd, 65000);
+  assert.equal(
+    first.order.items.find((item) => item.id === coffee.id)?.paidQuantity,
+    1,
+  );
+  assert.equal(first.table.status, 'OCCUPIED');
+  assert.equal(first.session.status, 'OPEN');
+  assert.equal(first.closedSession, false);
+  assert.deepEqual(
+    await postInvoice<SettlementResponse>(`${firstPath}/confirm`, cash, {
+      key,
+    }),
+    first,
+  );
+  assert.equal(
+    (
+      await request<OrderDto>(
+        orderPath,
+        undefined,
+        undefined,
+        200,
+        'GET',
+        sessionToken,
+      )
+    ).status,
+    'OPEN',
+  );
+
+  const cancelPaid = await postInvoice<ApiError>(
+    `${firstPath}/cancel`,
+    { reason: 'Khách đổi ý' },
+    { status: 409 },
+  );
+  assert.equal(cancelPaid.code, 'INVALID_STATE_TRANSITION');
+  const tooMany = await postInvoice<ApiError>(
+    historyPath,
+    { allocations: [{ orderItemId: coffee.id, quantity: 2 }] },
+    { status: 409 },
+  );
+  assert.equal(tooMany.code, 'INVALID_STATE_TRANSITION');
+  const tooSoon = await postInvoice<ApiError>(historyPath, {}, { status: 409 });
+  assert.equal(tooSoon.code, 'INVALID_STATE_TRANSITION');
+  const afterRejections = await request<CheckoutHistory>(
+    historyPath,
+    undefined,
+    staff.token,
+  );
+  assert.equal(afterRejections.paidVnd, 30000);
+  assert.equal(afterRejections.remainingVnd, 65000);
+  assert.equal(afterRejections.pendingInvoice, null);
+  assert.deepEqual(afterRejections.cancelledInvoices, []);
+  assert.deepEqual(
+    afterRejections.invoices.map((invoice) => invoice.id),
+    [first.invoice.id],
+  );
+
+  const teaPath = `/order-items/${teaLine.id}`;
+  await request(
+    `${teaPath}/status`,
+    { status: 'READY' },
+    barista.token,
+    200,
+    'PATCH',
+  );
+  await request(`${teaPath}/served`, {}, staff.token);
+  const remainder = await postInvoice<InvoiceCheckoutResponse>(
+    historyPath,
+    {},
+    { status: 201 },
+  );
+  assert.equal(remainder.invoice.totalVnd, 65000);
+  assert.deepEqual(
+    new Map(
+      remainder.invoice.allocations.map((line) => [
+        line.orderItemId,
+        line.quantity,
+      ]),
+    ),
+    new Map([
+      [coffee.id, 1],
+      [teaLine.id, 1],
+    ]),
+  );
+  const final = await postInvoice<SettlementResponse>(
+    `/invoices/${remainder.invoice.id}/confirm`,
+    {
+      paymentMethod: 'BANK_TRANSFER',
+    },
+  );
+  assert.equal(final.receipt.totalVnd, 65000);
+  assert.equal(final.receipt.statusLabel, 'Đã thanh toán đủ');
+  assert.equal(final.order.status, 'PAID');
+  assert.equal(final.order.paidVnd, 95000);
+  assert.equal(final.order.remainingVnd, 0);
+  assert.ok(
+    final.order.items.every((item) => item.paidQuantity === item.quantity),
+  );
+  assert.equal(final.table.status, 'EMPTY');
+  assert.equal(final.session.status, 'CLOSED');
+  assert.equal(final.closedSession, true);
+  await request(orderPath, undefined, undefined, 403, 'GET', sessionToken);
+
+  const history = await request<CheckoutHistory>(
+    historyPath,
+    undefined,
+    staff.token,
+  );
+  assert.equal(history.paidVnd, 95000);
+  assert.equal(history.pendingInvoice, null);
+  assert.equal(history.invoices.length, 2);
+  assert.deepEqual(
+    new Map(history.invoices.map((invoice) => [invoice.id, invoice.totalVnd])),
+    new Map([
+      [first.invoice.id, 30000],
+      [final.invoice.id, 65000],
+    ]),
+  );
+});
+
+test('PA04 TC-TT-07: partial checkout validates allocations and waits for an unresolved item', async () => {
+  const { approved, teaLine, unavailablePath, editPath } =
+    await unavailableFixture();
+  const coffee = approved.order.items.find((item) => item.id !== teaLine.id)!;
+  const path = `/orders/${approved.order.id}/invoices`;
+  const coffeeLine = { orderItemId: coffee.id, quantity: 1 };
+  for (const body of [
+    { allocations: [] },
+    { allocations: [coffeeLine, coffeeLine] },
+    { allocations: [{ ...coffeeLine, quantity: 0 }] },
+    { allocations: [{ ...coffeeLine, quantity: 1.5 }] },
+    { allocations: [{ ...coffeeLine, quantity: 101 }] },
+    { allocations: [coffeeLine], totalVnd: 1 },
+  ]) {
+    const invalid = await postInvoice<ApiError>(path, body, { status: 400 });
+    assert.equal(invalid.code, 'VALIDATION_ERROR');
+  }
+  for (const orderItemId of [teaLine.id, randomUUID()]) {
+    const invalid = await postInvoice<ApiError>(
+      path,
+      { allocations: [{ orderItemId, quantity: 1 }] },
+      { status: 409 },
+    );
+    assert.equal(invalid.code, 'INVALID_STATE_TRANSITION');
+  }
+
+  const body = { allocations: [coffeeLine] };
+  await request(unavailablePath, { reason: unavailableReason }, barista.token);
+  const blocked = await postInvoice<ApiError>(path, body, { status: 409 });
+  assert.equal(blocked.code, 'UNRESOLVED_UNAVAILABLE_ITEMS');
+  const history = await request<CheckoutHistory>(path, undefined, staff.token);
+  assert.equal(history.totalVnd, 95000);
+  assert.equal(history.paidVnd, 0);
+  assert.equal(history.pendingInvoice, null);
+  assert.deepEqual(history.invoices, []);
+
+  await request(
+    editPath,
+    { cancel: true },
+    undefined,
+    200,
+    'PATCH',
+    approved.sessionToken,
+  );
+  const allowed = await postInvoice<InvoiceCheckoutResponse>(path, body, {
+    status: 201,
+  });
+  assert.equal(allowed.invoice.totalVnd, 30000);
+  assert.equal(allowed.order.totalVnd, 60000);
+});
+
+test('PA04 TC-TT-08: two servers attempting the same partial allocation reserve it only once', async () => {
+  const manager = await request<LoginResponse>('/auth/login', {
+    username: 'manager',
+    password: 'Manager@123',
+  });
+  const credentials = {
+    username: `split-${randomUUID().slice(0, 8)}`,
+    password: 'Testing@123',
+  };
+  const account = await request<{ id: string }>(
+    '/admin/accounts',
+    {
+      ...credentials,
+      fullName: 'Second cashier',
+      role: 'SERVER',
+      isActive: true,
+    },
+    manager.token,
+    201,
+  );
+  try {
+    const second = await request<LoginResponse>('/auth/login', credentials);
+    const { approved, teaLine } = await unavailableFixture();
+    const coffee = approved.order.items.find((item) => item.id !== teaLine.id)!;
+    const path = `/orders/${approved.order.id}/invoices`;
+    const body = { allocations: [{ orderItemId: coffee.id, quantity: 1 }] };
+    const attempts = await Promise.all(
+      [staff, second].map(({ token }) =>
+        fetch(base + '/api' + path, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': randomUUID(),
+          },
+          body: JSON.stringify(body),
+        }),
+      ),
+    );
+    const results = await Promise.all(
+      attempts.map(async (response) => ({
+        status: response.status,
+        body: await response.json(),
+      })),
+    );
+    assert.deepEqual(
+      results.map((result) => result.status).sort(),
+      [201, 409],
+      JSON.stringify(results),
+    );
+    const winner = results.find((result) => result.status === 201)!
+      .body as InvoiceCheckoutResponse;
+    const history = await request<CheckoutHistory>(
+      path,
+      undefined,
+      staff.token,
+    );
+    assert.equal(history.pendingInvoice?.id, winner.invoice.id);
+    assert.equal(winner.invoice.totalVnd, 30000);
+    assert.equal(history.paidVnd, 0);
+    assert.deepEqual(history.invoices, []);
+  } finally {
+    await runtime.prisma.staffAccount.delete({ where: { id: account.id } });
+  }
+});
+
+test('PA04 TC-TT-08: the same partial checkout key accepts reordered allocations and rejects changed quantity', async () => {
+  const { order } = await readyToCheckout();
+  const path = `/orders/${order.id}/invoices`;
+  const allocations = order.items.map((item) => ({
+    orderItemId: item.id,
+    quantity: 1,
+  }));
+  const key = randomUUID();
+  const pending = await postInvoice<InvoiceCheckoutResponse>(
+    path,
+    { allocations },
+    { status: 201, key },
+  );
+  assert.equal(pending.invoice.totalVnd, 65000);
+  assert.deepEqual(
+    await postInvoice<InvoiceCheckoutResponse>(
+      path,
+      { allocations: [...allocations].reverse() },
+      { status: 201, key },
+    ),
+    pending,
+  );
+  const changed = allocations.map((entry) => ({
+    ...entry,
+    quantity: order.items.find((item) => item.id === entry.orderItemId)!
+      .quantity,
+  }));
+  const conflict = await postInvoice<ApiError>(
+    path,
+    { allocations: changed },
+    { status: 409, key },
+  );
+  assert.equal(conflict.code, 'IDEMPOTENCY_CONFLICT');
+  const history = await request<OrderInvoicesResponse>(
+    path,
+    undefined,
+    staff.token,
+  );
+  assert.deepEqual(history.pendingInvoice, pending.invoice);
+  assert.equal(history.paidVnd, 0);
+  assert.deepEqual(history.invoices, []);
+});
+
 test('logout disconnects only its own session and preserves other staff realtime', async () => {
   const first = await login(),
     second = await login();
