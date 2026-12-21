@@ -1,0 +1,155 @@
+erDiagram
+    roles {
+        SMALLINT role_id PK
+        VARCHAR(20) role_code UK
+        VARCHAR(100) role_name
+    }
+    users {
+        BIGINT user_id PK
+        VARCHAR(50) username
+        VARCHAR(255) password_hash
+        VARCHAR(100) full_name
+        SMALLINT role_id FK
+        BOOLEAN is_active
+        INTEGER token_version
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    tables {
+        BIGINT table_id PK
+        VARCHAR(80) area
+        VARCHAR(50) table_name
+        VARCHAR(64) qr_token UK
+        BOOLEAN is_active
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    table_sessions {
+        BIGINT session_id PK
+        BIGINT table_id FK
+        VARCHAR(10) status
+        BIGINT opened_by FK
+        TIMESTAMPTZ opened_at
+        BIGINT closed_by FK "NULL"
+        TIMESTAMPTZ closed_at "NULL"
+        VARCHAR(10) close_reason "NULL"
+    }
+    session_tokens {
+        BIGINT token_id PK
+        BIGINT session_id FK
+        VARCHAR(64) token_hash UK
+        TIMESTAMPTZ issued_at
+        TIMESTAMPTZ revoked_at "NULL"
+    }
+    categories {
+        BIGINT category_id PK
+        VARCHAR(100) name UK
+        INTEGER display_order
+        BOOLEAN is_active
+    }
+    dishes {
+        BIGINT dish_id PK
+        BIGINT category_id FK
+        VARCHAR(150) name
+        TEXT description "NULL"
+        INTEGER price
+        VARCHAR(15) status
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    orders {
+        BIGINT order_id PK
+        BIGINT session_id FK, UK
+        VARCHAR(30) order_code UK
+        VARCHAR(20) status
+        INTEGER version
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+        TIMESTAMPTZ closed_at "NULL"
+    }
+    order_batches {
+        BIGINT batch_id PK
+        BIGINT order_id FK
+        VARCHAR(20) source_type
+        VARCHAR(100) idempotency_key UK
+        BIGINT approved_by FK "NULL"
+        TIMESTAMPTZ created_at
+    }
+    order_items {
+        BIGINT order_item_id PK
+        BIGINT order_id FK
+        BIGINT batch_id FK
+        BIGINT dish_id FK
+        VARCHAR(150) dish_name
+        INTEGER unit_price
+        INTEGER quantity
+        VARCHAR(300) note "NULL"
+        VARCHAR(15) status
+        VARCHAR(255) unavailable_reason "NULL"
+        BIGINT started_by FK "NULL"
+        TIMESTAMPTZ started_at "NULL"
+        TIMESTAMPTZ ready_at "NULL"
+        BIGINT served_by FK "NULL"
+        TIMESTAMPTZ served_at "NULL"
+        INTEGER version
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+    order_item_logs {
+        BIGINT log_id PK
+        BIGINT order_item_id FK
+        VARCHAR(20) action
+        INTEGER old_quantity "NULL"
+        INTEGER new_quantity "NULL"
+        VARCHAR(300) old_note "NULL"
+        VARCHAR(300) new_note "NULL"
+        VARCHAR(255) reason "NULL"
+        VARCHAR(10) actor_type
+        BIGINT actor_user_id FK "NULL"
+        BIGINT actor_token_id FK "NULL"
+        TIMESTAMPTZ created_at
+    }
+    invoices {
+        BIGINT invoice_id PK
+        VARCHAR(30) invoice_code UK
+        BIGINT order_id FK
+        VARCHAR(10) invoice_type
+        INTEGER total_amount
+        VARCHAR(10) status
+        BIGINT created_by FK
+        TIMESTAMPTZ created_at
+        BIGINT voided_by FK "NULL"
+        TIMESTAMPTZ voided_at "NULL"
+        VARCHAR(255) void_reason "NULL"
+    }
+    invoice_items {
+        BIGINT invoice_item_id PK
+        BIGINT invoice_id FK
+        BIGINT order_item_id FK
+        INTEGER quantity
+        INTEGER unit_price
+        INTEGER line_amount
+    }
+    payments {
+        BIGINT payment_id PK
+        BIGINT invoice_id FK, UK
+        VARCHAR(100) idempotency_key UK
+        INTEGER amount
+        VARCHAR(15) method
+        BIGINT collected_by FK
+        TIMESTAMPTZ paid_at
+    }
+    tables ||--o{ table_sessions : "1 : 0..*"
+    table_sessions ||--|{ session_tokens : "1 : 1..*"
+    table_sessions ||--o| orders : "1 : 0..1"
+    orders ||--|{ order_batches : "1 : 1..*"
+    orders ||--|{ order_items : "1 : 1..*"
+    order_batches ||--|{ order_items : "1 : 1..*"
+    categories ||--o{ dishes : "1 : 0..*"
+    dishes ||--o{ order_items : "1 : 0..*"
+    order_items ||--o{ order_item_logs : "1 : 0..*"
+    orders ||--o{ invoices : "1 : 0..*"
+    invoices ||--|{ invoice_items : "1 : 1..*"
+    order_items ||--o{ invoice_items : "1 : 0..*"
+    invoices ||--o| payments : "1 : 0..1"
+    roles ||--o{ users : "1 : 0..*"

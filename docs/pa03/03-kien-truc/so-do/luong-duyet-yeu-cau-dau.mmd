@@ -1,0 +1,59 @@
+sequenceDiagram
+    autonumber
+    actor Customer as Khách hàng (Customer Web)
+    participant API as Service API (Express)
+    participant Redis as Redis (Pending & Lock)
+    participant PG as PostgreSQL (Transaction)
+    participant WS as Socket.IO Gateway
+    actor POS as Phục vụ (POS Web)
+    actor KDS as Pha chế (KDS Web)
+
+    Note over Customer,API: Giai đoạn 1 — Khách gửi yêu cầu đặt món đầu tiên (bàn chưa có lượt mở)
+    Customer->>API: POST /api/orders (qrCode, items, expectedPriceVnd, Idempotency-Key)
+    API->>Redis: GET cafe:idem:create-order:<key>
+    alt Đã xử lý Idempotency-Key trước đó (TC-05)
+        Redis-->>API: Trả kết quả đã lưu
+        API-->>Customer: 202 Accepted (cùng requestId, không tạo trùng)
+    else Yêu cầu mới
+        API->>PG: Kiểm tra bàn ACTIVE, món còn phục vụ (QD-03) và đơn giá (QD-05)
+        alt Món hết hoặc giá đã đổi (TC-03, TC-04)
+            API-->>Customer: 409 MENU_ITEM_UNAVAILABLE hoặc PRICE_CHANGED
+        else Hợp lệ
+            API->>Redis: SET cafe:pending:req:<reqId> (PENDING, TTL=900s) + SADD index + lưu Idempotency
+            API->>WS: emitOrderPending(request)
+            WS-->>POS: order:pending (CHỈ gửi POS, chưa gửi KDS — TC-02)
+            API-->>Customer: 202 Accepted (mode=PENDING, requestId, pendingToken)
+        end
+    end
+
+    Note over POS,KDS: Giai đoạn 2 — Phục vụ kiểm tra khách thực và duyệt yêu cầu (TC-19)
+    POS->>API: POST /api/orders/:reqId/approve (Role=SERVER, Idempotency-Key)
+    API->>Redis: SET cafe:lock:approve:<reqId> NX PX 10000
+    alt Đang bị nhân viên khác duyệt đồng thời (TC-19)
+        API-->>POS: 409 REQUEST_ALREADY_PROCESSED
+    else Giữ được khóa duyệt
+        API->>Redis: GET cafe:pending:req:<reqId>
+        alt Yêu cầu đã hết hạn TTL hoặc đã hủy (TC-19)
+            API-->>POS: 410 REQUEST_EXPIRED
+        else Còn hiệu lực
+            API->>PG: Kiểm tra lại tình trạng phục vụ của các món (TC-03)
+            API->>PG: BEGIN TRANSACTION
+            API->>PG: Tạo ServiceSession (tối đa 1 lượt mở/bàn) + SessionAccess (sessionToken)
+            API->>PG: Tạo Order (OPEN) + OrderItem (CONFIRMED, chốt unitPriceVnd từ bản tạm)
+            alt COMMIT thất bại (TC-19, QD-12)
+                PG-->>API: ROLLBACK / Error
+                Note right of API: KHÔNG xóa bản tạm Redis, KHÔNG phát sự kiện xuống KDS
+                API-->>POS: 500 INTERNAL_ERROR (có thể thử duyệt lại an toàn)
+            else COMMIT thành công
+                PG-->>API: COMMIT OK
+                API->>Redis: DEL cafe:pending:req:<reqId> & SREM khỏi index bàn
+                API->>Redis: Lưu Idempotency-Key kết quả duyệt
+                API->>WS: emitOrderConfirmed(session, order)
+                WS-->>KDS: order:confirmed (KDS bắt đầu nhận món)
+                WS-->>POS: order:confirmed & order:updated
+                WS-->>Customer: order:confirmed (đúng room:pending / room:session)
+                API-->>POS: 200 OK (session, order, sessionToken)
+            end
+        end
+        API->>Redis: Giải phóng khóa lock (Lua compare-and-del)
+    end

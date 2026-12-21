@@ -410,12 +410,27 @@ export function Admin() {
                         <TableQr table={item} />
                       </td>
                       <td>
-                        <button
-                          disabled={action.busy}
-                          onClick={() => edit('tables', item)}
-                        >
-                          Sửa
-                        </button>
+                        <div className="inline-actions">
+                          <button
+                            disabled={action.busy}
+                            onClick={() => edit('tables', item)}
+                          >
+                            Sửa
+                          </button>
+                          <button
+                            disabled={action.busy}
+                            onClick={() => {
+                              const suffix = Array.from(
+                                crypto.getRandomValues(new Uint8Array(16)),
+                                (byte) => byte.toString(16).padStart(2, '0'),
+                              ).join('');
+                              const table = { ...item, qrCode: `QR-${suffix}` };
+                              edit('tables', table);
+                            }}
+                          >
+                            Tạo QR mới
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

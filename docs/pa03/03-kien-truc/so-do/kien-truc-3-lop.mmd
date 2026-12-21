@@ -1,0 +1,62 @@
+flowchart TB
+    subgraph PRESENTATION["TẦNG GIAO DIỆN (Presentation Tier — React + TypeScript + Tailwind CSS)"]
+        direction LR
+        UI_CUS["Customer Web<br/>(/menu)<br/>Quét QR, đặt món, theo dõi"]
+        UI_POS["POS Web<br/>(/pos)<br/>Duyệt đơn, giao món, thu tiền"]
+        UI_KDS["KDS Web<br/>(/kds)<br/>Hàng đợi pha chế, báo hết món"]
+        UI_ADM["Admin Web<br/>(/admin)<br/>Thực đơn, bàn/QR, tài khoản, báo cáo"]
+    end
+
+    subgraph TRANSPORT["GIAO THỨC GIAO TIẾP"]
+        direction LR
+        REST["HTTP/HTTPS REST API (JSON)<br/>Headers: Authorization, x-session-token, Idempotency-Key"]
+        WS["WebSocket / Socket.IO<br/>Rooms: room:pos, room:kds, room:session:&lt;id&gt;, room:pending:&lt;id&gt;"]
+    end
+
+    subgraph APPLICATION["TẦNG NGHIỆP VỤ (Application Tier — Node.js + Express + TypeScript + Socket.IO)"]
+        direction TB
+        MW["Middleware Xác thực, Phân quyền (QD-02) & Kiểm tra phiên"]
+        subgraph MODULES["Các mô-đun nghiệp vụ (apps/api/src/modules/)"]
+            direction LR
+            M_AUTH["auth<br/>CN-10, CN-13"]
+            M_CAT["catalog<br/>CN-01, CN-11, CN-12 (QR)"]
+            M_SVC["service<br/>CN-01..CN-08, CN-12 (Lượt)"]
+            M_BILL["billing<br/>CN-09, CN-12 (Đóng lượt thu tiền)"]
+            M_REP["reports<br/>CN-14, CN-15"]
+        end
+        GW_WS["Socket.IO Realtime Gateway<br/>(apps/api/src/realtime/socket.ts)<br/>Phát sự kiện CHỈ SAU KHI DB commit"]
+    end
+
+    subgraph DATA["TẦNG DỮ LIỆU (Data Tier)"]
+        direction LR
+        PG[("PostgreSQL (Prisma ORM)<br/>Dữ liệu chính thức ACID:<br/>Tài khoản, Phiên, Thực đơn, Bàn,<br/>Lượt phục vụ, Đơn hàng, Dòng món,<br/>Nhật ký món, Hóa đơn, Thanh toán")]
+        RD[("Redis (ioredis)<br/>Dữ liệu tạm & điều phối:<br/>Yêu cầu PENDING + TTL (900s),<br/>Khóa chống trùng Idempotency,<br/>Distributed Lock duyệt đơn")]
+    end
+
+    UI_CUS -->|REST| REST
+    UI_POS -->|REST| REST
+    UI_KDS -->|REST| REST
+    UI_ADM -->|REST| REST
+
+    UI_CUS <-->|Events| WS
+    UI_POS <-->|Events| WS
+    UI_KDS <-->|Events| WS
+
+    REST --> MW
+    MW --> M_AUTH
+    MW --> M_CAT
+    MW --> M_SVC
+    MW --> M_BILL
+    MW --> M_REP
+
+    WS <--> GW_WS
+    M_SVC -.->|Sau khi commit DB| GW_WS
+    M_BILL -.->|Sau khi commit DB| GW_WS
+
+    M_AUTH --> PG
+    M_CAT --> PG
+    M_SVC --> PG
+    M_SVC --> RD
+    M_BILL --> PG
+    M_BILL --> RD
+    M_REP --> PG

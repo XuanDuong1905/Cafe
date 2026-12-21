@@ -1,0 +1,32 @@
+flowchart TD
+    ROOT["Hệ thống Quản lý Quán Cà phê<br/>(O2O — Tại bàn qua mã QR)"]
+
+    S1["1. Phân hệ Đặt món tại bàn<br/>(Customer & Table Service)"]
+    S2["2. Phân hệ Pha chế & Giao món<br/>(KDS & Service Delivery)"]
+    S3["3. Phân hệ Thanh toán & Đóng lượt<br/>(POS Billing & Session Closure)"]
+    S4["4. Phân hệ Quản trị & Báo cáo<br/>(Auth, Catalog & Analytics)"]
+
+    ROOT --> S1
+    ROOT --> S2
+    ROOT --> S3
+    ROOT --> S4
+
+    S1 --> CN01["CN-01: Truy cập bàn & xem thực đơn qua QR"]
+    S1 --> CN02["CN-02: Chọn món & gửi yêu cầu đặt món đầu"]
+    S1 --> CN03["CN-03: Gọi thêm món trong lượt đang mở"]
+    S1 --> CN04["CN-04: Xem đơn & theo dõi tiến độ món"]
+    S1 --> CN05["CN-05: Điều chỉnh hoặc hủy món đã đặt"]
+
+    S2 --> CN06["CN-06: Tiếp nhận & cập nhật tiến độ pha chế (KDS)"]
+    S2 --> CN07["CN-07: Báo món không thể phục vụ kèm lý do"]
+    S2 --> CN08["CN-08: Theo dõi món sẵn sàng & xác nhận giao nước"]
+
+    S3 --> CN09["CN-09: Kiểm tra đơn, tách hóa đơn & ghi nhận thanh toán"]
+    S3 --> CN12A["CN-12 (Phục vụ): Duyệt yêu cầu đầu mở lượt & đóng lượt"]
+
+    S4 --> CN10["CN-10: Đăng nhập & đăng xuất theo vai trò"]
+    S4 --> CN11["CN-11: Quản lý thực đơn, giá bán & tình trạng phục vụ"]
+    S4 --> CN12B["CN-12 (Quản lý): Quản lý danh mục bàn & mã QR tĩnh"]
+    S4 --> CN13["CN-13: Quản lý tài khoản & phân quyền nhân viên"]
+    S4 --> CN14["CN-14: Tra cứu đơn hàng theo bộ lọc"]
+    S4 --> CN15["CN-15: Thống kê doanh thu & số đơn hoàn tất"]
