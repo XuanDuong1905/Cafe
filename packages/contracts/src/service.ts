@@ -54,7 +54,8 @@ export type ApiErrorCode =
   | 'UNRESOLVED_UNAVAILABLE_ITEMS'
   | 'SESSION_HAS_BILLABLE_ITEMS'
   | 'CONCURRENT_MODIFICATION'
-  | 'IDEMPOTENCY_CONFLICT';
+  | 'IDEMPOTENCY_CONFLICT'
+  | 'RATE_LIMITED';
 
 export interface HealthResponse {
   status: 'ok';
@@ -69,6 +70,7 @@ export interface MenuItem {
   code?: string;
   available?: boolean;
   description?: string;
+  imageUrl?: string | null;
   status?: import('./catalog.js').MenuItemStatus;
   categoryId?: string;
   category?: import('./catalog.js').CategoryDto;

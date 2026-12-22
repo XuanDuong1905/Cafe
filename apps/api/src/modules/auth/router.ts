@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { MemoryRateLimiter } from '../../lib/rate-limit.js';
 import { requireStaffRole, type ServiceRequest } from '../service/auth.js';
 import type { AuthService } from './service.js';
 export function createAuthRouter(
@@ -7,13 +8,17 @@ export function createAuthRouter(
   revoke: (staffId: string, sessionId?: string) => void,
 ) {
   const router = Router();
-  // Proxy/NAT peers may share one IP; a failed account must not lock out other staff.
-  const attempts = new Map<string, { count: number; until: number }>();
+  // Proxy/NAT peers may share one IP; enforce a stricter per-account cap plus an aggregate per-IP ceiling.
+  const limiter = new MemoryRateLimiter(10_000);
   router.post('/auth/login', async (req, res) => {
-    const now = Date.now();
-    for (const [key, value] of attempts)
-      if (value.until <= now) attempts.delete(key);
     const ip = req.ip || 'unknown';
+    if (!limiter.consume(`ip:${ip}`, 40, 60_000)) {
+      res.status(429).json({
+        code: 'RATE_LIMITED',
+        message: 'Quá nhiều lượt đăng nhập từ địa chỉ này. Vui lòng thử lại sau một phút.',
+      });
+      return;
+    }
     const body = z
       .object({
         username: z.string().trim().min(1).max(100),
@@ -21,10 +26,8 @@ export function createAuthRouter(
         keepSignedIn: z.boolean().optional(),
       })
       .parse(req.body);
-    const key = JSON.stringify([ip, body.username]);
-    const entry = attempts.get(key) ?? { count: 0, until: now + 60_000 };
-    attempts.set(key, entry);
-    if (++entry.count > 10) {
+    const key = `acct:${ip}:${body.username}`;
+    if (!limiter.consume(key, 10, 60_000)) {
       res.status(429).json({
         code: 'RATE_LIMITED',
         message: 'Vui lòng thử lại sau một phút.',
@@ -36,7 +39,7 @@ export function createAuthRouter(
       body.password,
       body.keepSignedIn,
     );
-    attempts.delete(key);
+    limiter.reset(key);
     res.json(result);
   });
   router.get(

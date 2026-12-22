@@ -1,5 +1,4 @@
 import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, loadEnv } from 'vite';
 
 export default defineConfig(({ mode }) => {
@@ -8,7 +7,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     cacheDir: process.env.VITE_CACHE_DIR,
-    plugins: [react(), tailwindcss()],
+    plugins: [react()],
     server: {
       proxy: {
         '/api': api,

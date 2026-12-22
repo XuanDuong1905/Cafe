@@ -41,9 +41,11 @@ export function createApplication(
     options.databaseEnabled ?? Boolean(process.env.DATABASE_URL);
   if (
     process.env.NODE_ENV === 'production' &&
-    (!databaseEnabled || !process.env.REDIS_URL)
+    (!databaseEnabled || !process.env.REDIS_URL || !process.env.WEB_ORIGIN)
   )
-    throw new Error('Production requires DATABASE_URL and REDIS_URL');
+    throw new Error(
+      'Production requires DATABASE_URL, REDIS_URL, and WEB_ORIGIN',
+    );
   const redis =
     !options.pendingStore && process.env.REDIS_URL
       ? new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 2 })
@@ -82,7 +84,27 @@ export function createApplication(
     pendingTtlSeconds: ttl,
   });
   app.disable('x-powered-by');
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: [
+            "'self'",
+            "'unsafe-inline'",
+            'https://fonts.googleapis.com',
+          ],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+          imgSrc: ["'self'", 'data:', 'https:'],
+          connectSrc: ["'self'", 'ws:', 'wss:'],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+        },
+      },
+    }),
+  );
   app.use(
     cors({
       origin: process.env.WEB_ORIGIN || 'http://localhost:5173',
@@ -108,8 +130,11 @@ export function createApplication(
   const catalog = new CatalogService(prisma);
   app.use(
     '/api',
-    createServiceRouter(flow, (staff) =>
-      catalog.getShiftSummary(staff.id, staff.sessionId),
+    createServiceRouter(
+      flow,
+      databaseEnabled
+        ? (staff) => catalog.getShiftSummary(staff.id)
+        : undefined,
     ),
   );
   app.use(
@@ -179,7 +204,10 @@ export function createApplication(
         .json({ code: 'NOT_FOUND', message: 'Không tìm thấy dữ liệu.' });
       return;
     }
-    console.error(error instanceof Error ? error.name : 'API error');
+    console.error(
+      '[api:500]',
+      error instanceof Error ? error.stack || error.message : error,
+    );
     res.status(500).json({
       code: 'INTERNAL_ERROR',
       message: 'Không thể xử lý yêu cầu lúc này.',

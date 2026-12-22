@@ -37,6 +37,13 @@ export function saveLogin(value: LoginResponse, keepSignedIn = false) {
   storage.setItem('cafe:staff', JSON.stringify(value.user));
   window.dispatchEvent(new Event('cafe:auth'));
 }
+export function syncStaff(user: StaffDto) {
+  if (sessionStorage.getItem('cafe:staff-token')) {
+    sessionStorage.setItem('cafe:staff', JSON.stringify(user));
+  } else if (persistentStorage()?.getItem('cafe:staff-token')) {
+    persistentStorage()?.setItem('cafe:staff', JSON.stringify(user));
+  }
+}
 export function clearLogin() {
   clearCredentialIntents();
   for (const storage of [sessionStorage, persistentStorage()]) {
@@ -96,12 +103,16 @@ export async function apiRequest<T>(
   }
   const response = await fetch(path, { ...init, headers });
   if (!response.ok) {
-    if (keepIntent && response.status < 500 && response.status !== 409)
-      sessionStorage.removeItem(intent);
     const error = (await response.json().catch(() => ({
       code: 'HTTP_ERROR',
       message: 'Không thể xử lý yêu cầu.',
     }))) as ApiError;
+    if (
+      keepIntent &&
+      response.status < 500 &&
+      !(response.status === 409 && error.code === 'IDEMPOTENCY_CONFLICT')
+    )
+      sessionStorage.removeItem(intent);
     if (response.status === 401 && !customer) clearLogin();
     throw new ApiFailure(response.status, error);
   }
@@ -116,9 +127,21 @@ export const money = (value: number) =>
     currency: 'VND',
     maximumFractionDigits: 0,
   }).format(value);
-export const timeAgo = (value: string) =>
-  `${Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 60000))} phút trước`;
+export const timeAgo = (value: string, now = Date.now()) => {
+  const mins = Math.max(0, Math.floor((now - Date.parse(value)) / 60000));
+  if (mins < 1) return 'Vừa xong';
+  if (mins < 60) return `${mins} phút trước`;
+  const hours = Math.floor(mins / 60);
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    return `${days} ngày trước`;
+  }
+  const rem = mins % 60;
+  return rem ? `${hours}g ${rem}p trước` : `${hours} giờ trước`;
+};
 export const errorMessage = (error: unknown) =>
-  error instanceof Error
-    ? error.message
-    : 'Không thể kết nối. Vui lòng thử lại.';
+  error instanceof ApiFailure
+    ? error.error.message
+    : error instanceof Error
+      ? error.message
+      : 'Không thể kết nối. Vui lòng thử lại.';

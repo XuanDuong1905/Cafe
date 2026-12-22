@@ -107,12 +107,18 @@ export class BillingService {
     staff: StaffUserContext,
     idempotencyKey?: string,
   ): Promise<CreateInvoiceResponse> {
-    if (staff.role !== 'SERVER')
-      throw new ServiceError(403, 'FORBIDDEN', 'Chỉ phục vụ được thu tiền.');
+    if (staff.role !== 'SERVER' && staff.role !== 'MANAGER')
+      throw new ServiceError(
+        403,
+        'FORBIDDEN',
+        'Chỉ phục vụ hoặc quản lý được thu tiền.',
+      );
     if (!this.pendingStore)
       return this.createInvoiceImpl(body, staff, idempotencyKey);
-    const order = body?.orderId
-      ? await this.repository.findOrderById(body.orderId)
+    const normalizedOrderId =
+      typeof body?.orderId === 'string' ? body.orderId.trim() : '';
+    const order = normalizedOrderId
+      ? await this.repository.findOrderById(normalizedOrderId)
       : null;
     if (!order) return this.createInvoiceImpl(body, staff, idempotencyKey);
     const key = REDIS_KEYS.tableLock(order.tableId);
@@ -124,7 +130,11 @@ export class BillingService {
         'Bàn đang có thao tác khác, vui lòng thử lại.',
       );
     try {
-      return await this.createInvoiceImpl(body, staff, idempotencyKey);
+      return await this.createInvoiceImpl(
+        { ...body, orderId: normalizedOrderId },
+        staff,
+        idempotencyKey,
+      );
     } finally {
       await this.pendingStore.releaseLock(key, token);
     }
@@ -299,6 +309,17 @@ export class BillingService {
       const nowIso = new Date(this.now()).toISOString();
       assertOrderTotalVnd(totalVnd);
 
+      if (
+        this.pendingStore &&
+        (await this.pendingStore.listPendingRequests(order.tableId)).length
+      ) {
+        throw new ServiceError(
+          409,
+          'CONCURRENT_MODIFICATION',
+          'Bàn còn yêu cầu chờ duyệt. Hãy xử lý trước khi thanh toán và đóng lượt.',
+        );
+      }
+
       const invoice = await tx.createInvoiceWithAllocations({
         requestFingerprint,
         tableName: context.table.name,
@@ -319,16 +340,6 @@ export class BillingService {
         })),
       );
 
-      if (
-        this.pendingStore &&
-        (await this.pendingStore.listPendingRequests(order.tableId)).length
-      ) {
-        throw new ServiceError(
-          409,
-          'CONCURRENT_MODIFICATION',
-          'Bàn còn yêu cầu chờ duyệt. Hãy xử lý trước khi thanh toán và đóng lượt.',
-        );
-      }
       await tx.markOrderStatus(order.id, 'PAID', nowIso);
       await tx.closeSessionAndRevokeAccess({
         sessionId: session.id,

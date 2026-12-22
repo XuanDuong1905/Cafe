@@ -13,6 +13,7 @@ export interface AdminMenuItemDto {
   categoryName: string;
   name: string;
   description: string;
+  imageUrl?: string | null;
   priceVnd: number;
   status: MenuItemStatus;
   hasTransactions: boolean;
@@ -24,6 +25,7 @@ export interface CreateMenuItemBody {
   priceVnd: number;
   status?: MenuItemStatus;
   description?: string;
+  imageUrl?: string | null;
 }
 export type UpdateMenuItemBody = Partial<CreateMenuItemBody>;
 export interface AdminTableDto extends PublicTableDto {

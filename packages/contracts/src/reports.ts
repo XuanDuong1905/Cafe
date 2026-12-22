@@ -12,6 +12,8 @@ export interface OrdersReportQuery {
   to?: string;
   tableId?: string;
   status?: OrderStatus;
+  limit?: number;
+  offset?: number;
 }
 
 export interface OrderReportRowDto {

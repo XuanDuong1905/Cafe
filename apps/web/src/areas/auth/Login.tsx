@@ -57,56 +57,80 @@ export function Login({ onSuccess, onGoHome }: LoginProps) {
           <img
             src="/logos/logo_2.jpg"
             alt="G18. CAFÉ"
+            width={44}
+            height={44}
             className="login-topbar-logo"
           />
+          <span className="brand-title">G18. CAFÉ</span>
         </a>
+        <button
+          type="button"
+          className="topbar-login-btn"
+          onClick={() => {
+            if (onGoHome) onGoHome();
+            else window.location.assign('/menu');
+          }}
+        >
+          Xem thực đơn
+        </button>
       </header>
 
-      <div className="login-stage">
+      <main className="login-stage">
         <form className="login-box" onSubmit={handleSubmit}>
-          <h1>Đăng nhập nhân viên</h1>
-
-          <div className={`floating-field${username ? ' has-value' : ''}`}>
-            <input
-              id="login-username"
-              required
-              maxLength={100}
-              disabled={busy}
-              type="text"
-              value={username}
-              onChange={(e) => {
-                setUsername(e.target.value);
-                if (helperMsg) setHelperMsg('');
-              }}
-              placeholder=" "
-              autoComplete="username"
-            />
-            <label htmlFor="login-username">Tên đăng nhập</label>
+          <div className="login-header">
+            <h1>Đăng nhập nhân viên</h1>
+            <p className="login-subtitle">
+              Đăng nhập tài khoản nội bộ để vào quầy hoặc quản lý.
+            </p>
           </div>
 
-          <div
-            className={`floating-field has-icon${password ? ' has-value' : ''}`}
-          >
-            <input
-              id="login-password"
-              required
-              maxLength={200}
-              disabled={busy}
-              type={showPassword ? 'text' : 'password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder=" "
-              autoComplete="current-password"
-            />
+          <div className="login-field">
+            <label htmlFor="login-username">Tên đăng nhập</label>
+            <div className="login-input-wrap">
+              <input
+                id="login-username"
+                required
+                maxLength={100}
+                disabled={busy}
+                type="text"
+                value={username}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (error) setError('');
+                  if (helperMsg) setHelperMsg('');
+                }}
+                placeholder="Nhập tên đăng nhập"
+                autoComplete="username"
+              />
+            </div>
+          </div>
+
+          <div className="login-field">
             <label htmlFor="login-password">Mật khẩu</label>
-            <button
-              type="button"
-              className="password-toggle"
-              onClick={() => setShowPassword((v) => !v)}
-              aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-            >
-              {showPassword ? <IconEye size={19} /> : <IconEyeOff size={19} />}
-            </button>
+            <div className="login-input-wrap has-toggle">
+              <input
+                id="login-password"
+                required
+                maxLength={200}
+                disabled={busy}
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (error) setError('');
+                }}
+                placeholder="Nhập mật khẩu"
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              >
+                {showPassword ? <IconEye size={18} /> : <IconEyeOff size={18} />}
+              </button>
+            </div>
           </div>
 
           <div className="login-options">
@@ -124,13 +148,14 @@ export function Login({ onSuccess, onGoHome }: LoginProps) {
               className="login-link"
               onClick={() =>
                 setHelperMsg(
-                  'Vui lòng liên hệ quản lý quán để cấp lại mật khẩu tài khoản nội bộ.',
+                  'Liên hệ quản lý quán để đặt lại mật khẩu tài khoản nội bộ.',
                 )
               }
             >
               Quên mật khẩu?
             </button>
           </div>
+
           {error && (
             <p role="alert" className="notice error">
               {error}
@@ -138,13 +163,11 @@ export function Login({ onSuccess, onGoHome }: LoginProps) {
           )}
           {helperMsg && <p className="login-helper">{helperMsg}</p>}
 
-          <div className="login-submit-wrap">
-            <button type="submit" className="login-submit-btn" disabled={busy}>
-              {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
-            </button>
-          </div>
+          <button type="submit" className="login-submit-btn" disabled={busy}>
+            {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
+          </button>
         </form>
-      </div>
+      </main>
     </div>
   );
 }

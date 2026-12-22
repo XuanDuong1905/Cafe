@@ -68,18 +68,18 @@ export function createSocketGateway(
   });
 
   io.on('connection', (socket) => {
-    const expiryCheck = setInterval(() => {
-      const token = socket.handshake.auth?.token;
-      if (socket.data.staff && options.auth && typeof token === 'string') {
-        void options.auth.authenticate(token).catch((error: unknown) => {
+    const staffToken = socket.handshake.auth?.token;
+    if (socket.data.staff && options.auth && typeof staffToken === 'string') {
+      const expiryCheck = setInterval(() => {
+        void options.auth!.authenticate(staffToken).catch((error: unknown) => {
           if (error instanceof ServiceError && error.statusCode === 401)
             socket.disconnect(true);
           else socket.conn.close(); // A transport close lets the client retry after an outage.
         });
-      }
-    }, 15_000);
-    expiryCheck.unref();
-    socket.on('disconnect', () => clearInterval(expiryCheck));
+      }, 15_000);
+      expiryCheck.unref();
+      socket.on('disconnect', () => clearInterval(expiryCheck));
+    }
     socket.emit('health:ready', { status: 'ok' });
 
     socket.on('room:join', async (payload, ack) => {
@@ -106,13 +106,13 @@ export function createSocketGateway(
               : undefined;
 
         if (payload.room === 'pos') {
-          if (staffRole !== 'SERVER') {
+          if (staffRole !== 'SERVER' && staffRole !== 'MANAGER') {
             reply({
               ok: false,
               error: {
                 code: 'FORBIDDEN',
                 message:
-                  'Chỉ nhân viên phục vụ (SERVER) mới được tham gia kênh POS.',
+                  'Chỉ nhân viên phục vụ (SERVER) hoặc quản lý (MANAGER) mới được tham gia kênh POS.',
               },
             });
             return;
@@ -124,13 +124,13 @@ export function createSocketGateway(
         }
 
         if (payload.room === 'kds') {
-          if (staffRole !== 'BARISTA') {
+          if (staffRole !== 'BARISTA' && staffRole !== 'MANAGER') {
             reply({
               ok: false,
               error: {
                 code: 'FORBIDDEN',
                 message:
-                  'Chỉ nhân viên pha chế (BARISTA) mới được tham gia kênh KDS.',
+                  'Chỉ nhân viên pha chế (BARISTA) hoặc quản lý (MANAGER) mới được tham gia kênh KDS.',
               },
             });
             return;
@@ -227,7 +227,14 @@ export function createSocketGateway(
             message: 'Tên kênh realtime không hợp lệ.',
           },
         });
-      } catch {
+      } catch (error) {
+        if (error instanceof ServiceError) {
+          reply({
+            ok: false,
+            error: error.toApiError(),
+          });
+          return;
+        }
         reply({
           ok: false,
           error: {
@@ -243,6 +250,14 @@ export function createSocketGateway(
     emitOrderPending: (request) => {
       // Strictly POS only — NEVER KDS before approval & PostgreSQL commit (TC-02, TC-19).
       io.to(SOCKET_ROOMS.pos()).emit('order:pending', { request });
+    },
+
+    emitPendingCancelled: (request) => {
+      const pendingRoom = SOCKET_ROOMS.pending(request.id);
+      io.to([SOCKET_ROOMS.pos(), pendingRoom]).emit('order:pending', {
+        request,
+      });
+      io.in(pendingRoom).socketsLeave(pendingRoom);
     },
 
     emitOrderConfirmed: ({ session, order, pendingRequestId }) => {

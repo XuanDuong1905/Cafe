@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   IconCoffee,
   IconQr,
@@ -19,17 +19,28 @@ import type {
   RevenueReportResponse,
   TableDto,
 } from '@cafe/contracts';
-import { apiRequest, money } from '../../lib/api';
+import { apiRequest, errorMessage, money } from '../../lib/api';
+import {
+  formatItemStatus,
+  formatMenuStatus,
+  formatOrderCode,
+  formatOrderStatus,
+  formatPaymentMethod,
+  formatRole,
+  formatTableState,
+} from '../../lib/format';
 import { useAction, useResource } from '../../lib/hooks';
 
 type Tab = 'menu-items' | 'tables' | 'accounts' | 'orders' | 'revenue';
 type Entity = 'menu-items' | 'tables' | 'accounts';
+
 interface Editor {
   entity: Entity;
   id?: string;
   hasOpenSession?: boolean;
   values: Record<string, string>;
 }
+
 const today = () =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Ho_Chi_Minh',
@@ -37,6 +48,7 @@ const today = () =>
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
+
 function TableQr({ table }: { table: TableDto }) {
   const ref = useRef<HTMLDivElement>(null);
   const url = `${window.location.origin}/menu?qr=${encodeURIComponent(table.qrCode)}`;
@@ -52,73 +64,124 @@ function TableQr({ table }: { table: TableDto }) {
     <div className="table-qr" ref={ref}>
       <QRCodeCanvas
         value={url}
-        size={112}
-        marginSize={4}
+        size={96}
+        marginSize={3}
         title={`Mã QR ${table.name}`}
       />
-      <a href={url} target="_blank" rel="noreferrer">
-        Mở thực đơn
-      </a>
-      <button onClick={download}>Tải QR</button>
+      <div className="table-qr-actions">
+        <a href={url} target="_blank" rel="noreferrer">
+          Mở thực đơn
+        </a>
+        <button type="button" className="btn sm" onClick={download}>
+          Tải QR
+        </button>
+      </div>
     </div>
   );
 }
+
 export function Admin() {
   const [tab, setTab] = useState<Tab>('menu-items');
-  const menu = useResource<{ items: MenuItem[] }>('/api/admin/menu-items');
+  const menu = useResource<{ items: MenuItem[] }>(
+    '/api/admin/menu-items',
+    tab === 'menu-items',
+  );
   const categories = useResource<{ items: CategoryDto[] }>(
     '/api/admin/categories',
+    tab === 'menu-items',
   );
-  const tables = useResource<{ items: TableDto[] }>('/api/admin/tables');
-  const accounts = useResource<{ items: AccountDto[] }>('/api/admin/accounts');
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
+  const tables = useResource<{ items: TableDto[] }>(
+    '/api/admin/tables',
+    tab === 'tables' || tab === 'orders',
+  );
+  const accounts = useResource<{ items: AccountDto[] }>(
+    '/api/admin/accounts',
+    tab === 'accounts',
+  );
+  const [ordersFrom, setOrdersFrom] = useState(today);
+  const [ordersTo, setOrdersTo] = useState(today);
   const [tableId, setTableId] = useState('');
   const [status, setStatus] = useState('');
-  const [query, setQuery] = useState(() =>
+  const [ordersQuery, setOrdersQuery] = useState(() =>
+    new URLSearchParams({ from: today(), to: today() }).toString(),
+  );
+  const [revenueFrom, setRevenueFrom] = useState(today);
+  const [revenueTo, setRevenueTo] = useState(today);
+  const [revenueQuery, setRevenueQuery] = useState(() =>
     new URLSearchParams({ from: today(), to: today() }).toString(),
   );
   const reports = useResource<OrdersReportResponse>(
-    `/api/reports/orders?${query}`,
+    `/api/reports/orders?${ordersQuery}`,
+    tab === 'orders',
   );
   const revenue = useResource<RevenueReportResponse>(
-    `/api/reports/revenue?${query}`,
+    `/api/reports/revenue?${revenueQuery}`,
+    tab === 'revenue',
   );
+
   const reload = async () => {
-    await Promise.all([
-      menu.reload(),
-      categories.reload(),
-      tables.reload(),
-      accounts.reload(),
-      reports.reload(),
-      revenue.reload(),
-    ]);
+    if (tab === 'menu-items') {
+      await Promise.all([menu.reload(), categories.reload()]);
+    } else if (tab === 'tables') {
+      await tables.reload();
+    } else if (tab === 'accounts') {
+      await accounts.reload();
+    } else if (tab === 'orders') {
+      await reports.reload();
+    } else {
+      await revenue.reload();
+    }
   };
+
   const action = useAction(reload);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MenuItem | null>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [detailError, setDetailError] = useState('');
   const [details, setDetails] = useState<{
     order: OrderDto;
     invoices: OrderInvoicesResponse;
   } | null>(null);
   const [search, setSearch] = useState('');
-  const newEditor = (entity: Entity) =>
+
+  const defaultCategoryId = categories.data?.items[0]?.id || '';
+  useEffect(() => {
+    if (
+      editor?.entity === 'menu-items' &&
+      !editor.values.categoryId &&
+      defaultCategoryId
+    ) {
+      setEditor((prev) =>
+        prev && prev.entity === 'menu-items' && !prev.values.categoryId
+          ? {
+              ...prev,
+              values: { ...prev.values, categoryId: defaultCategoryId },
+            }
+          : prev,
+      );
+    }
+  }, [editor?.entity, editor?.values.categoryId, defaultCategoryId]);
+
+  const newEditor = (entity: Entity) => {
+    action.clear();
     setEditor({
       entity,
       values:
         entity === 'menu-items'
           ? {
               code: '',
-              name: '',
-              description: '',
               priceVnd: '',
-              categoryId: categories.data?.items[0]?.id || '',
+              name: '',
+              categoryId: defaultCategoryId,
               status: 'CON_MON',
+              description: '',
+              imageUrl: '',
             }
           : entity === 'tables'
             ? {
                 code: '',
-                name: '',
                 area: 'Tầng trệt',
+                name: '',
                 qrCode: '',
                 operationalStatus: 'ACTIVE',
               }
@@ -130,12 +193,15 @@ export function Admin() {
                 isActive: 'true',
               },
     });
+  };
+
   const edit = (entity: Entity, item: object & { id: string }) => {
+    action.clear();
     const fields =
       entity === 'menu-items'
-        ? ['code', 'name', 'description', 'priceVnd', 'categoryId', 'status']
+        ? ['code', 'priceVnd', 'name', 'categoryId', 'status', 'description', 'imageUrl']
         : entity === 'tables'
-          ? ['code', 'name', 'area', 'qrCode', 'operationalStatus']
+          ? ['code', 'area', 'name', 'qrCode', 'operationalStatus']
           : ['username', 'fullName', 'role', 'isActive'];
     const values: Record<string, string> = {};
     for (const key of fields)
@@ -149,11 +215,40 @@ export function Admin() {
         entity === 'tables' && Boolean((item as TableDto).hasOpenSession),
     });
   };
+
+  const openOrderDetail = async (orderId: string) => {
+    if (detailBusy) return;
+    setDetailBusy(true);
+    setDetailError('');
+    try {
+      const order = await apiRequest<OrderDetailResponse>(
+        `/api/reports/orders/${orderId}`,
+      );
+      setDetails({
+        order,
+        invoices: {
+          orderId: order.id,
+          totalVnd: order.totalVnd,
+          paidVnd: order.paidVnd,
+          remainingVnd: order.remainingVnd,
+          invoices: order.invoices,
+        },
+      });
+    } catch (err) {
+      setDetailError(errorMessage(err));
+    } finally {
+      setDetailBusy(false);
+    }
+  };
+
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (!editor) return;
     const body: Record<string, unknown> = { ...editor.values };
-    if (editor.entity === 'menu-items') body.priceVnd = Number(body.priceVnd);
+    if (editor.entity === 'menu-items') {
+      body.priceVnd = Number(body.priceVnd);
+      if (!body.imageUrl) body.imageUrl = null;
+    }
     if (editor.entity === 'accounts') {
       body.isActive = body.isActive === 'true';
       if (!body.password) delete body.password;
@@ -167,6 +262,7 @@ export function Admin() {
       setEditor(null);
     });
   };
+
   const options: Record<string, Array<[string, string]>> = {
     categoryId:
       categories.data?.items.map((item) => [item.id, item.name]) || [],
@@ -189,10 +285,12 @@ export function Admin() {
       ['false', 'Đã khóa'],
     ],
   };
+
   const labels: Record<string, string> = {
     code: 'Mã',
     name: 'Tên',
     description: 'Mô tả',
+    imageUrl: 'Ảnh món (URL)',
     priceVnd: 'Giá bán (VND)',
     categoryId: 'Nhóm món',
     status: 'Tình trạng bán',
@@ -206,8 +304,10 @@ export function Admin() {
     role: 'Vai trò',
     isActive: 'Trạng thái tài khoản',
   };
+
   const error =
     action.error ||
+    detailError ||
     (tab === 'menu-items'
       ? menu.error || categories.error
       : tab === 'tables'
@@ -217,6 +317,26 @@ export function Admin() {
           : tab === 'orders'
             ? reports.error
             : revenue.error);
+
+  const isLocalhostOrigin =
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1';
+
+  const normalizedSearch = search.trim().toLocaleLowerCase('vi');
+  const filteredMenu = (menu.data?.items ?? []).filter((item) =>
+    `${item.code} ${item.name}`.toLocaleLowerCase('vi').includes(normalizedSearch),
+  );
+  const filteredTables = (tables.data?.items ?? []).filter((item) =>
+    `${item.code} ${item.name} ${item.area}`
+      .toLocaleLowerCase('vi')
+      .includes(normalizedSearch),
+  );
+  const filteredAccounts = (accounts.data?.items ?? []).filter((item) =>
+    `${item.username} ${item.fullName}`
+      .toLocaleLowerCase('vi')
+      .includes(normalizedSearch),
+  );
+
   const currentResource = {
     'menu-items': menu,
     tables,
@@ -224,10 +344,13 @@ export function Admin() {
     orders: reports,
     revenue,
   }[tab];
+
+  const totalPeriodRevenue = revenue.data?.totalRevenueVnd ?? 0;
+
   return (
     <div className="admin-live admin-shell">
       <aside className="admin-sidebar">
-        <div className="admin-sidebar-head">QUẢN TRỊ QUÁN</div>
+        <div className="admin-sidebar-head">Quản trị quán</div>
         <nav className="admin-nav" aria-label="Quản trị">
           {(
             [
@@ -240,24 +363,27 @@ export function Admin() {
           ).map(([key, label]) => (
             <button
               key={key}
+              type="button"
               className={`admin-nav-btn${tab === key ? ' active' : ''}`}
               aria-current={tab === key ? 'page' : undefined}
               onClick={() => {
                 setTab(key);
                 setSearch('');
+                setDetailError('');
+                action.clear();
               }}
             >
               <span className="admin-nav-icon">
                 {key === 'menu-items' ? (
-                  <IconCoffee size={18} />
+                  <IconCoffee size={17} />
                 ) : key === 'tables' ? (
-                  <IconQr size={18} />
+                  <IconQr size={17} />
                 ) : key === 'accounts' ? (
-                  <IconUsers size={18} />
+                  <IconUsers size={17} />
                 ) : key === 'orders' ? (
-                  <IconReceipt size={18} />
+                  <IconReceipt size={17} />
                 ) : (
-                  <IconTrending size={18} />
+                  <IconTrending size={17} />
                 )}
               </span>
               {label}
@@ -265,19 +391,20 @@ export function Admin() {
           ))}
         </nav>
       </aside>
+
       <div className="admin-main">
         <div className="page-heading">
-          <div>
-            <span className="eyebrow">G18 COFFEE</span>
-            <h1>Quản lý quán</h1>
-          </div>
-          <button disabled={action.busy} onClick={() => void reload()}>
+          <h1>Quản lý quán</h1>
+          <button
+            type="button"
+            className="btn secondary sm"
+            disabled={action.busy}
+            onClick={() => void reload()}
+          >
             Tải lại dữ liệu
           </button>
         </div>
-        {!currentResource.data && !error && (
-          <p role="status">Đang tải dữ liệu quản trị…</p>
-        )}
+
         {error && (
           <p role="alert" className="notice error">
             {error}
@@ -288,16 +415,21 @@ export function Admin() {
             {action.message}
           </p>
         )}
+
         {['menu-items', 'tables', 'accounts'].includes(tab) && (
-          <div className="admin-toolbar">
-            <label>
-              Tìm kiếm
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </label>
+          <div className="admin-toolbar flat">
+            <div className="admin-toolbar-fields">
+              <label>
+                Tìm kiếm
+                <input
+                  value={search}
+                  placeholder="Lọc theo mã hoặc tên…"
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </label>
+            </div>
             <button
+              type="button"
               className="primary-button"
               disabled={action.busy}
               onClick={() => newEditor(tab as Entity)}
@@ -306,297 +438,387 @@ export function Admin() {
             </button>
           </div>
         )}
-        {tab === 'menu-items' && (
-          <section className="panel table-scroll">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Mã / Tên món</th>
-                  <th>Nhóm</th>
-                  <th>Giá</th>
-                  <th>Tình trạng</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {menu.data?.items
-                  .filter((item) =>
-                    `${item.code} ${item.name}`
-                      .toLowerCase()
-                      .includes(search.toLowerCase()),
-                  )
-                  .map((item) => (
-                    <tr key={item.id}>
-                      <td>
-                        <b>{item.name}</b>
-                        <p>{item.code}</p>
+
+        {!currentResource.data && !error && (
+          <p role="status" className="notice">
+            Đang tải dữ liệu quản trị…
+          </p>
+        )}
+
+        {tab === 'menu-items' && menu.data && (
+          <section className="panel table-panel">
+            <div className="table-scroll">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Mã / Tên món</th>
+                    <th>Nhóm</th>
+                    <th>Giá</th>
+                    <th>Tình trạng</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredMenu.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="table-empty-cell">
+                        Không có món phù hợp với từ khóa tìm kiếm.
                       </td>
-                      <td>{item.category?.name}</td>
-                      <td>{money(item.priceVnd)}</td>
-                      <td>
-                        {
-                          options.status.find(
-                            ([value]) => value === item.status,
-                          )?.[1]
-                        }
+                    </tr>
+                  ) : (
+                    filteredMenu.map((item) => {
+                      const st = formatMenuStatus(item.status);
+                      return (
+                        <tr key={item.id}>
+                          <td>
+                            <div className="cell-primary">
+                              <b>{item.name}</b>
+                              <p>{item.code}</p>
+                            </div>
+                          </td>
+                          <td>{item.category?.name}</td>
+                          <td className="cell-num">{money(item.priceVnd)}</td>
+                          <td>
+                            <span className={`status-pill ${st.tone}`}>
+                              {st.label}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="inline-actions">
+                              <button
+                                type="button"
+                                className="btn sm"
+                                disabled={action.busy}
+                                onClick={() => edit('menu-items', item)}
+                              >
+                                Sửa
+                              </button>
+                              <button
+                                type="button"
+                                className="btn danger sm"
+                                disabled={action.busy || item.hasTransactions}
+                                title={
+                                  item.hasTransactions
+                                    ? 'Món đã có giao dịch; hãy chuyển sang ngừng bán.'
+                                    : undefined
+                                }
+                                onClick={() => {
+                                  action.clear();
+                                  setDeleteTarget(item);
+                                }}
+                              >
+                                Xóa
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {tab === 'tables' && tables.data && (
+          <>
+            {isLocalhostOrigin && (
+              <p className="notice amber" role="status">
+                Bạn đang mở trang quản lý tại <code>{window.location.origin}</code>. Mã
+                QR tải từ địa chỉ localhost sẽ không quét được trên điện thoại; hãy mở
+                bằng địa chỉ IP mạng LAN hoặc tên miền công khai trước khi in QR.
+              </p>
+            )}
+            <section className="panel table-panel">
+              <div className="table-scroll">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Bàn</th>
+                      <th>Khu vực</th>
+                      <th>Trạng thái</th>
+                      <th>QR</th>
+                      <th>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredTables.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="table-empty-cell">
+                          Không có bàn phù hợp với từ khóa tìm kiếm.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredTables.map((item) => {
+                        const state = formatTableState(
+                          item.operationalStatus,
+                          item.status,
+                        );
+                        return (
+                          <tr key={item.id}>
+                            <td>
+                              <div className="cell-primary">
+                                <b>{item.name}</b>
+                                <p>{item.code}</p>
+                              </div>
+                            </td>
+                            <td>{item.area}</td>
+                            <td>
+                              <span className={`status-pill ${state.tone}`}>
+                                {state.label}
+                              </span>
+                            </td>
+                            <td>
+                              <TableQr table={item} />
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn sm"
+                                disabled={action.busy}
+                                onClick={() => edit('tables', item)}
+                              >
+                                Sửa
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {!isLocalhostOrigin && (
+                <p className="table-panel-note">
+                  Để quét QR trên điện thoại, mở trang quản lý bằng địa chỉ mạng LAN
+                  hoặc tên miền mà điện thoại truy cập được trước khi tải ảnh QR.
+                </p>
+              )}
+            </section>
+          </>
+        )}
+
+        {tab === 'accounts' && accounts.data && (
+          <section className="panel table-panel">
+            <div className="table-scroll">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Tài khoản</th>
+                    <th>Họ tên</th>
+                    <th>Vai trò</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredAccounts.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="table-empty-cell">
+                        Không có tài khoản phù hợp với từ khóa tìm kiếm.
                       </td>
-                      <td>
-                        <div className="inline-actions">
+                    </tr>
+                  ) : (
+                    filteredAccounts.map((item) => (
+                      <tr key={item.id}>
+                        <td className="mono-code">{item.username}</td>
+                        <td>{item.fullName}</td>
+                        <td className="cell-role">
+                          {formatRole(item.role)}
+                        </td>
+                        <td>
+                          <span
+                            className={`status-pill ${item.isActive ? 'green' : 'red'}`}
+                          >
+                            {item.isActive ? 'Hoạt động' : 'Đã khóa'}
+                          </span>
+                        </td>
+                        <td>
                           <button
+                            type="button"
+                            className="btn sm"
                             disabled={action.busy}
-                            onClick={() => edit('menu-items', item)}
+                            onClick={() => edit('accounts', item)}
                           >
-                            Sửa
+                            Sửa / khóa
                           </button>
-                          <button
-                            disabled={action.busy || item.hasTransactions}
-                            title={
-                              item.hasTransactions
-                                ? 'Món đã có giao dịch; hãy chuyển sang ngừng bán.'
-                                : undefined
-                            }
-                            onClick={() => {
-                              if (window.confirm(`Xóa món ${item.name}?`))
-                                void action.run(() =>
-                                  apiRequest(
-                                    `/api/admin/menu-items/${item.id}`,
-                                    {
-                                      method: 'DELETE',
-                                    },
-                                  ),
-                                );
-                            }}
-                          >
-                            Xóa
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </section>
         )}
-        {tab === 'tables' && (
-          <section className="panel table-scroll">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Bàn</th>
-                  <th>Khu vực</th>
-                  <th>Trạng thái</th>
-                  <th>QR</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tables.data?.items
-                  .filter((item) =>
-                    `${item.code} ${item.name} ${item.area}`
-                      .toLowerCase()
-                      .includes(search.toLowerCase()),
-                  )
-                  .map((item) => (
-                    <tr key={item.id}>
-                      <td>
-                        {item.name}
-                        <p>{item.code}</p>
-                      </td>
-                      <td>{item.area}</td>
-                      <td>
-                        {item.operationalStatus} · {item.status}
-                      </td>
-                      <td>
-                        <TableQr table={item} />
-                      </td>
-                      <td>
-                        <button
-                          disabled={action.busy}
-                          onClick={() => edit('tables', item)}
-                        >
-                          Sửa
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-            <p>
-              Để dùng QR trên điện thoại, mở trang quản lý bằng địa chỉ mạng LAN
-              hoặc tên miền mà điện thoại truy cập được trước khi tải QR.
-            </p>
-          </section>
-        )}
-        {tab === 'accounts' && (
-          <section className="panel table-scroll">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Tài khoản</th>
-                  <th>Họ tên</th>
-                  <th>Vai trò</th>
-                  <th>Trạng thái</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {accounts.data?.items
-                  .filter((item) =>
-                    `${item.username} ${item.fullName}`
-                      .toLowerCase()
-                      .includes(search.toLowerCase()),
-                  )
-                  .map((item) => (
-                    <tr key={item.id}>
-                      <td>{item.username}</td>
-                      <td>{item.fullName}</td>
-                      <td>{item.role}</td>
-                      <td>{item.isActive ? 'Hoạt động' : 'Đã khóa'}</td>
-                      <td>
-                        <button
-                          disabled={action.busy}
-                          onClick={() => edit('accounts', item)}
-                        >
-                          Sửa / khóa
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </section>
-        )}
+
         {(tab === 'orders' || tab === 'revenue') && (
           <>
             <form
               className="admin-toolbar"
               onSubmit={(event) => {
                 event.preventDefault();
-                setQuery(
-                  new URLSearchParams({
-                    from,
-                    to,
-                    ...(tab === 'orders' && tableId ? { tableId } : {}),
-                    ...(tab === 'orders' && status ? { status } : {}),
-                  }).toString(),
-                );
+                if (tab === 'orders') {
+                  setOrdersQuery(
+                    new URLSearchParams({
+                      from: ordersFrom,
+                      to: ordersTo,
+                      ...(tableId ? { tableId } : {}),
+                      ...(status ? { status } : {}),
+                    }).toString(),
+                  );
+                } else {
+                  setRevenueQuery(
+                    new URLSearchParams({
+                      from: revenueFrom,
+                      to: revenueTo,
+                    }).toString(),
+                  );
+                }
               }}
             >
-              <label>
-                Từ ngày
-                <input
-                  type="date"
-                  value={from}
-                  onChange={(event) => setFrom(event.target.value)}
-                  required
-                />
-              </label>
-              <label>
-                Đến ngày
-                <input
-                  type="date"
-                  value={to}
-                  onChange={(event) => setTo(event.target.value)}
-                  min={from}
-                  required
-                />
-              </label>
-              {tab === 'orders' && (
-                <>
-                  <label>
-                    Bàn
-                    <select
-                      value={tableId}
-                      onChange={(event) => setTableId(event.target.value)}
-                    >
-                      <option value="">Tất cả</option>
-                      {tables.data?.items.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Trạng thái
-                    <select
-                      value={status}
-                      onChange={(event) => setStatus(event.target.value)}
-                    >
-                      <option value="">Tất cả</option>
-                      {['OPEN', 'PAYMENT_PENDING', 'PAID', 'CANCELLED'].map(
-                        (value) => (
-                          <option key={value}>{value}</option>
-                        ),
-                      )}
-                    </select>
-                  </label>
-                </>
-              )}
-              <button className="primary-button">Áp dụng</button>
+              <div className="admin-toolbar-fields">
+                <label>
+                  Từ ngày
+                  <input
+                    type="date"
+                    value={tab === 'orders' ? ordersFrom : revenueFrom}
+                    onChange={(event) =>
+                      tab === 'orders'
+                        ? setOrdersFrom(event.target.value)
+                        : setRevenueFrom(event.target.value)
+                    }
+                    required
+                  />
+                </label>
+                <label>
+                  Đến ngày
+                  <input
+                    type="date"
+                    value={tab === 'orders' ? ordersTo : revenueTo}
+                    onChange={(event) =>
+                      tab === 'orders'
+                        ? setOrdersTo(event.target.value)
+                        : setRevenueTo(event.target.value)
+                    }
+                    min={tab === 'orders' ? ordersFrom : revenueFrom}
+                    required
+                  />
+                </label>
+                {tab === 'orders' && (
+                  <>
+                    <label>
+                      Bàn
+                      <select
+                        value={tableId}
+                        onChange={(event) => setTableId(event.target.value)}
+                      >
+                        <option value="">Tất cả</option>
+                        {tables.data?.items.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Trạng thái
+                      <select
+                        value={status}
+                        onChange={(event) => setStatus(event.target.value)}
+                      >
+                        <option value="">Tất cả</option>
+                        {(
+                          [
+                            ['OPEN', 'Đang phục vụ'],
+                            ['PAYMENT_PENDING', 'Chờ thanh toán'],
+                            ['PAID', 'Đã thanh toán'],
+                            ['CANCELLED', 'Đã hủy'],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
+              </div>
+              <button type="submit" className="primary-button">
+                Áp dụng
+              </button>
             </form>
-            <p>Thời gian thống kê theo giờ Việt Nam (UTC+7).</p>
+            <p className="admin-footnote">
+              Thời gian thống kê theo giờ Việt Nam (UTC+7).
+            </p>
           </>
         )}
-        {tab === 'orders' && (
-          <section className="panel table-scroll">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Đơn / Bàn</th>
-                  <th>Thời gian tạo</th>
-                  <th>Trạng thái</th>
-                  <th>Tổng</th>
-                  <th>Đã thu</th>
-                  <th>Chi tiết</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reports.data?.items.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      {item.id}
-                      <p>{item.tableCode}</p>
-                    </td>
-                    <td>
-                      {new Date(item.createdAt).toLocaleString('vi-VN', {
-                        timeZone: 'Asia/Ho_Chi_Minh',
-                      })}
-                    </td>
-                    <td>{item.status}</td>
-                    <td>{money(item.totalVnd)}</td>
-                    <td>{money(item.paidVnd)}</td>
-                    <td>
-                      <button
-                        disabled={action.busy}
-                        onClick={() =>
-                          void action.run(async () => {
-                            const order = await apiRequest<OrderDetailResponse>(
-                              `/api/reports/orders/${item.id}`,
-                            );
-                            setDetails({
-                              order,
-                              invoices: {
-                                orderId: order.id,
-                                totalVnd: order.totalVnd,
-                                paidVnd: order.paidVnd,
-                                remainingVnd: order.remainingVnd,
-                                invoices: order.invoices,
-                              },
-                            });
-                          }, 'Đã tải chi tiết đơn.')
-                        }
-                      >
-                        Xem
-                      </button>
-                    </td>
+
+        {tab === 'orders' && reports.data && (
+          <section className="panel table-panel">
+            <div className="table-scroll">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Đơn / Bàn</th>
+                    <th>Thời gian tạo</th>
+                    <th>Trạng thái</th>
+                    <th>Tổng</th>
+                    <th>Đã thu</th>
+                    <th>Chi tiết</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {reports.data?.totalCount === 0 && <p>Không có đơn phù hợp.</p>}
+                </thead>
+                <tbody>
+                  {reports.data?.items.map((item) => {
+                    const st = formatOrderStatus(item.status);
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          <div className="cell-primary">
+                            <b className="mono-code" title={item.id}>
+                              {formatOrderCode(item.id)}
+                            </b>
+                            <p>{item.tableCode}</p>
+                          </div>
+                        </td>
+                        <td className="tabular">
+                          {new Date(item.createdAt).toLocaleString('vi-VN', {
+                            timeZone: 'Asia/Ho_Chi_Minh',
+                          })}
+                        </td>
+                        <td>
+                          <span className={`status-pill ${st.tone}`}>
+                            {st.label}
+                          </span>
+                        </td>
+                        <td className="cell-num">{money(item.totalVnd)}</td>
+                        <td className="cell-num">{money(item.paidVnd)}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn sm"
+                            disabled={detailBusy}
+                            onClick={() => void openOrderDetail(item.id)}
+                          >
+                            Xem
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {reports.data?.totalCount === 0 && (
+              <p className="table-panel-note">
+                Không có đơn phù hợp trong khoảng lọc đã chọn.
+              </p>
+            )}
           </section>
         )}
+
         {tab === 'revenue' && revenue.data && (
           <>
             <div className="stats-row">
@@ -613,149 +835,254 @@ export function Admin() {
                 <b>{revenue.data.completedOrderCount}</b>
               </div>
             </div>
-            <section className="panel table-scroll">
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Ngày</th>
-                    <th>Doanh thu</th>
-                    <th>Giao dịch</th>
-                    <th>Đơn hoàn tất</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {revenue.data.daily.map((day) => (
-                    <tr key={day.date}>
-                      <td>{day.date}</td>
-                      <td>{money(day.revenueVnd)}</td>
-                      <td>{day.paymentCount}</td>
-                      <td>{day.completedOrderCount}</td>
+
+            <section className="panel table-panel">
+              <div className="table-panel-head">
+                <h2>Doanh thu theo ngày</h2>
+              </div>
+              <div className="table-scroll">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Ngày</th>
+                      <th>Doanh thu</th>
+                      <th>Giao dịch</th>
+                      <th>Đơn hoàn tất</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {revenue.data.daily.map((day) => {
+                      const share =
+                        totalPeriodRevenue > 0
+                          ? Math.round(
+                              (day.revenueVnd / totalPeriodRevenue) * 100,
+                            )
+                          : 0;
+                      return (
+                        <tr key={day.date}>
+                          <td className="tabular">{day.date}</td>
+                          <td>
+                            <div className="rev-value-cell">
+                              <span className="cell-num">
+                                {money(day.revenueVnd)}
+                              </span>
+                              {share > 0 && (
+                                <span className="rev-share tabular">
+                                  {share}%
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="cell-num">{day.paymentCount}</td>
+                          <td className="cell-num">
+                            {day.completedOrderCount}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {!revenue.data.daily.length && (
+                <p className="table-panel-note">
+                  Chưa có dữ liệu doanh thu theo ngày trong kỳ này.
+                </p>
+              )}
             </section>
-            <section className="panel table-scroll">
-              <h2>Chi tiết đơn có khoản thu trong kỳ</h2>
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Đơn / Bàn</th>
-                    <th>Trạng thái</th>
-                    <th>Tổng đơn</th>
-                    <th>Đã thu trong kỳ</th>
-                    <th>Số hóa đơn trong kỳ</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {revenue.data.orders.map((order) => (
-                    <tr key={order.id}>
-                      <td>
-                        {order.id} · {order.tableCode}
-                      </td>
-                      <td>{order.status}</td>
-                      <td>{money(order.totalVnd)}</td>
-                      <td>{money(order.collectedVndInPeriod)}</td>
-                      <td>{order.invoiceCount}</td>
+
+            <section className="panel table-panel">
+              <div className="table-panel-head">
+                <h2>Chi tiết đơn có khoản thu trong kỳ</h2>
+              </div>
+              <div className="table-scroll">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Đơn / Bàn</th>
+                      <th>Trạng thái</th>
+                      <th>Tổng đơn</th>
+                      <th>Đã thu trong kỳ</th>
+                      <th>Số hóa đơn trong kỳ</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {revenue.data.orders.map((order) => {
+                      const st = formatOrderStatus(order.status);
+                      return (
+                        <tr key={order.id}>
+                          <td className="mono-code" title={order.id}>
+                            {formatOrderCode(order.id)} · {order.tableCode}
+                          </td>
+                          <td>
+                            <span className={`status-pill ${st.tone}`}>
+                              {st.label}
+                            </span>
+                          </td>
+                          <td className="cell-num">{money(order.totalVnd)}</td>
+                          <td className="cell-num">
+                            {money(order.collectedVndInPeriod)}
+                          </td>
+                          <td className="cell-num">{order.invoiceCount}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
               {!revenue.data.orders.length && (
-                <p>Không có khoản thu trong kỳ.</p>
+                <p className="table-panel-note">
+                  Không có khoản thu nào trong khoảng thời gian đã chọn.
+                </p>
               )}
             </section>
           </>
         )}
+
         {editor && (
           <Modal
             titleId="editor-title"
             onClose={() => {
-              if (!action.busy) setEditor(null);
+              if (!action.busy) {
+                action.clear();
+                setEditor(null);
+              }
             }}
           >
             <h2 id="editor-title">{editor.id ? 'Chỉnh sửa' : 'Thêm mới'}</h2>
-            <form onSubmit={save}>
-              {Object.entries(editor.values).map(([field, value], index) => (
-                <label key={field}>
-                  {labels[field]}
-                  {options[field] ? (
-                    <select
-                      value={value}
-                      required
-                      onChange={(event) =>
-                        setEditor({
-                          ...editor,
-                          values: {
-                            ...editor.values,
-                            [field]: event.target.value,
-                          },
-                        })
-                      }
-                    >
-                      {options[field].map(([key, label]) => (
-                        <option
-                          key={key}
-                          value={key}
-                          disabled={
-                            field === 'operationalStatus' &&
-                            key === 'INACTIVE' &&
-                            editor.hasOpenSession
+            <form className="editor-form-grid" onSubmit={save}>
+              {Object.entries(editor.values).map(([field, value], index) => {
+                const trimmedImg = field === 'imageUrl' ? value.trim() : '';
+                const previewableImage =
+                  trimmedImg &&
+                  (trimmedImg.startsWith('/') ||
+                    trimmedImg.startsWith('https://'));
+                const fullWidth = [
+                  'name',
+                  'description',
+                  'imageUrl',
+                  'password',
+                  'resetPassword',
+                ].includes(field);
+                return (
+                  <label
+                    key={field}
+                    className={fullWidth ? 'editor-field-full' : undefined}
+                  >
+                    {labels[field]}
+                    {options[field] ? (
+                      <select
+                        value={value}
+                        required
+                        onChange={(event) =>
+                          setEditor({
+                            ...editor,
+                            values: {
+                              ...editor.values,
+                              [field]: event.target.value,
+                            },
+                          })
+                        }
+                      >
+                        {options[field].map(([key, label]) => (
+                          <option
+                            key={key}
+                            value={key}
+                            disabled={
+                              field === 'operationalStatus' &&
+                              key === 'INACTIVE' &&
+                              editor.hasOpenSession
+                            }
+                          >
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <>
+                        <input
+                          autoFocus={index === 0}
+                          type={
+                            ['password', 'resetPassword'].includes(field)
+                              ? 'password'
+                              : field === 'priceVnd'
+                                ? 'number'
+                                : 'text'
                           }
-                        >
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      autoFocus={index === 0}
-                      type={
-                        ['password', 'resetPassword'].includes(field)
-                          ? 'password'
-                          : field === 'priceVnd'
-                            ? 'number'
-                            : 'text'
-                      }
-                      min={field === 'priceVnd' ? 0 : undefined}
-                      step={field === 'priceVnd' ? 1 : undefined}
-                      minLength={field === 'password' ? 8 : undefined}
-                      maxLength={field === 'description' ? 2000 : 200}
-                      autoComplete={
-                        field === 'password' ? 'new-password' : 'off'
-                      }
-                      required={
-                        field !== 'description' &&
-                        (!['password', 'resetPassword'].includes(field) ||
-                          !editor.id)
-                      }
-                      value={value}
-                      onChange={(event) =>
-                        setEditor({
-                          ...editor,
-                          values: {
-                            ...editor.values,
-                            [field]: event.target.value,
-                          },
-                        })
-                      }
-                    />
-                  )}
-                </label>
-              ))}
+                          min={field === 'priceVnd' ? 1 : undefined}
+                          max={field === 'priceVnd' ? 10_000_000 : undefined}
+                          step={field === 'priceVnd' ? 1 : undefined}
+                          minLength={
+                            ['password', 'resetPassword'].includes(field)
+                              ? 8
+                              : undefined
+                          }
+                          maxLength={
+                            field === 'description'
+                              ? 2000
+                              : field === 'imageUrl'
+                                ? 1000
+                                : 200
+                          }
+                          placeholder={
+                            field === 'imageUrl'
+                              ? '/drinks/... hoặc https://...'
+                              : field === 'resetPassword'
+                                ? 'Để trống nếu không đổi mật khẩu'
+                                : undefined
+                          }
+                          autoComplete={
+                            ['password', 'resetPassword'].includes(field)
+                              ? 'new-password'
+                              : 'off'
+                          }
+                          required={
+                            field !== 'description' &&
+                            field !== 'imageUrl' &&
+                            (!['password', 'resetPassword'].includes(field) ||
+                              !editor.id)
+                          }
+                          value={value}
+                          onChange={(event) =>
+                            setEditor({
+                              ...editor,
+                              values: {
+                                ...editor.values,
+                                [field]: event.target.value,
+                              },
+                            })
+                          }
+                        />
+                        {previewableImage && (
+                          <div className="editor-image-preview">
+                            <img src={trimmedImg} alt="Xem trước ảnh món" />
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </label>
+                );
+              })}
               {action.error && (
                 <p role="alert" className="notice error">
                   {action.error}
                 </p>
               )}
               <div className="inline-actions">
-                <button className="primary-button" disabled={action.busy}>
+                <button
+                  type="submit"
+                  className="primary-button"
+                  disabled={action.busy}
+                >
                   Lưu
                 </button>
                 <button
                   type="button"
+                  className="btn secondary"
                   disabled={action.busy}
-                  onClick={() => setEditor(null)}
+                  onClick={() => {
+                    action.clear();
+                    setEditor(null);
+                  }}
                 >
                   Hủy
                 </button>
@@ -763,32 +1090,101 @@ export function Admin() {
             </form>
           </Modal>
         )}
+
+        {deleteTarget && (
+          <Modal
+            titleId="confirm-delete-title"
+            onClose={() => {
+              if (!action.busy) setDeleteTarget(null);
+            }}
+          >
+            <h2 id="confirm-delete-title">Xác nhận xóa món</h2>
+            <p className="confirm-delete-copy">
+              Bạn có chắc muốn xóa món <strong>{deleteTarget.name}</strong> (
+              <span className="mono-code">{deleteTarget.code}</span>)? Thao tác
+              này không thể hoàn tác.
+            </p>
+            <div className="detail-modal-foot inline-actions">
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={action.busy}
+                onClick={() => setDeleteTarget(null)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                disabled={action.busy}
+                onClick={() => {
+                  const id = deleteTarget.id;
+                  void action.run(async () => {
+                    await apiRequest(`/api/admin/menu-items/${id}`, {
+                      method: 'DELETE',
+                    });
+                    setDeleteTarget(null);
+                  }, 'Đã xóa món khỏi thực đơn.');
+                }}
+              >
+                Xóa món
+              </button>
+            </div>
+          </Modal>
+        )}
+
         {details && (
           <Modal titleId="detail-title" onClose={() => setDetails(null)}>
-            <h2 id="detail-title">
-              {details.order.tableCode} · {details.order.id}
+            <h2 id="detail-title" title={details.order.id}>
+              {details.order.tableCode} · {formatOrderCode(details.order.id)}
             </h2>
-            {details.order.items.map((item) => (
-              <p key={item.id}>
-                {item.name} × {item.quantity} · {item.status} ·{' '}
-                {money(item.unitPriceVnd)}
-              </p>
-            ))}
-            <h3>Hóa đơn</h3>
+            <div className="detail-list">
+              {details.order.items.map((item) => {
+                const st = formatItemStatus(item.status);
+                return (
+                  <div className="detail-item-row" key={item.id}>
+                    <p>
+                      <strong>{item.name}</strong> × {item.quantity} ·{' '}
+                      <span className={`status-pill ${st.tone}`}>
+                        {st.label}
+                      </span>
+                    </p>
+                    <span className="cell-num">
+                      {money(item.unitPriceVnd * item.quantity)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <h3 className="detail-section-title">Hóa đơn</h3>
+            {details.invoices.invoices.length === 0 && (
+              <p className="pos-empty">Chưa có hóa đơn cho đơn này.</p>
+            )}
             {details.invoices.invoices.map((invoice) => (
-              <div key={invoice.id}>
+              <div className="detail-invoice-card" key={invoice.id}>
                 <p>
-                  {invoice.id} · {invoice.paymentMethod} ·{' '}
+                  <span className="mono-code" title={invoice.id}>
+                    {formatOrderCode(invoice.id)}
+                  </span>{' '}
+                  · {formatPaymentMethod(invoice.paymentMethod)} ·{' '}
                   {money(invoice.totalVnd)}
                 </p>
-                {invoice.allocations.map((line) => (
-                  <small key={line.id}>
-                    {line.itemName} × {line.quantity} ·{' '}
-                  </small>
-                ))}
+                <small>
+                  {invoice.allocations
+                    .map((line) => `${line.itemName} × ${line.quantity}`)
+                    .join(' · ')}
+                </small>
               </div>
             ))}
-            <button onClick={() => setDetails(null)}>Đóng</button>
+            <div className="detail-modal-foot">
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setDetails(null)}
+              >
+                Đóng
+              </button>
+            </div>
           </Modal>
         )}
       </div>

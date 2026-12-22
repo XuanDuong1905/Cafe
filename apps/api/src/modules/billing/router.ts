@@ -1,5 +1,6 @@
 import type { CreateInvoiceBody } from '@cafe/contracts';
-import { Router, type NextFunction, type Response } from 'express';
+import { Router } from 'express';
+import { z } from 'zod';
 
 import {
   attachServiceContext,
@@ -9,17 +10,20 @@ import {
 
 import type { BillingService } from './service.js';
 
-function asyncHandler(
-  handler: (request: ServiceRequest, response: Response) => Promise<void>,
-) {
-  return (
-    request: ServiceRequest,
-    response: Response,
-    next: NextFunction,
-  ): void => {
-    void handler(request, response).catch(next);
-  };
-}
+const createInvoiceBody = z.object({
+  orderId: z.string().trim().min(1).max(200),
+  paymentMethod: z.enum(['CASH', 'BANK_TRANSFER']),
+  allocations: z
+    .array(
+      z.object({
+        orderItemId: z.string().trim().min(1).max(200),
+        quantity: z.number().int().min(1).max(100),
+      }),
+    )
+    .min(1)
+    .max(200)
+    .optional(),
+});
 
 export function createBillingRouter(billingService: BillingService): Router {
   const router = Router();
@@ -28,25 +32,27 @@ export function createBillingRouter(billingService: BillingService): Router {
   router.post(
     '/invoices',
     requireStaffRole('SERVER'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
+      const body = createInvoiceBody.parse(req.body) as CreateInvoiceBody;
       const result = await billingService.createInvoice(
-        req.body as CreateInvoiceBody,
-        req.staffUser!,
-        req.idempotencyKey,
+        body,
+        sReq.staffUser!,
+        sReq.idempotencyKey,
       );
       res.status(201).json(result);
-    }),
+    },
   );
 
   router.get(
     '/orders/:orderId/invoices',
     requireStaffRole('SERVER', 'MANAGER'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
       const result = await billingService.listOrderInvoices(
-        String(req.params.orderId ?? ''),
+        String(req.params.orderId ?? '').trim(),
       );
       res.json(result);
-    }),
+    },
   );
 
   return router;

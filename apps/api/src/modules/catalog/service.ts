@@ -111,6 +111,7 @@ export class CatalogService {
       resetPassword?: string;
     },
     currentStaffId: string,
+    onRevoked?: () => void,
   ) {
     const { password, resetPassword, ...data } = body;
     if (password && resetPassword && password !== resetPassword)
@@ -132,19 +133,37 @@ export class CatalogService {
     const passwordHash = newPassword
       ? await hashPassword(newPassword)
       : undefined;
-    return this.prisma.$transaction(async (db) => {
-      const result = await db.staffAccount.update({
-        where: { id },
-        data: { ...data, ...(passwordHash ? { passwordHash } : {}) },
-        select: publicAccount,
-      });
-      if (data.isActive === false || data.role || passwordHash)
-        await db.staffSession.updateMany({
-          where: { staffId: id, revokedAt: null },
-          data: { revokedAt: new Date() },
+    const { result, shouldRevoke } = await this.prisma.$transaction(
+      async (db) => {
+        const existing = await db.staffAccount.findUnique({
+          where: { id },
+          select: { role: true, isActive: true },
         });
-      return result;
-    });
+        if (!existing)
+          throw new ServiceError(
+            404,
+            'NOT_FOUND',
+            'Không tìm thấy tài khoản.',
+          );
+        const result = await db.staffAccount.update({
+          where: { id },
+          data: { ...data, ...(passwordHash ? { passwordHash } : {}) },
+          select: publicAccount,
+        });
+        const shouldRevoke =
+          (data.isActive === false && existing.isActive) ||
+          (data.role !== undefined && data.role !== existing.role) ||
+          Boolean(passwordHash);
+        if (shouldRevoke)
+          await db.staffSession.updateMany({
+            where: { staffId: id, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+        return { result, shouldRevoke };
+      },
+    );
+    if (shouldRevoke) onRevoked?.();
+    return result;
   }
   async getPublicMenu() {
     const items = await this.prisma.menuItem.findMany({
@@ -184,24 +203,24 @@ export class CatalogService {
       hasOpenSession: _count.sessions > 0,
     }));
   }
-  async getShiftSummary(staffId: string, sessionId?: string) {
-    const session = sessionId
-      ? await this.prisma.staffSession.findFirst({
-          where: { id: sessionId, staffId },
-          select: { createdAt: true },
-        })
-      : null;
-    if (!session) return { shiftPaidVnd: 0 };
+  async getShiftSummary(staffId: string) {
+    const vnDate = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const shiftStart = new Date(`${vnDate}T00:00:00+07:00`);
     const result = await this.prisma.invoice.aggregate({
       where: {
         collectedByStaffId: staffId,
-        paidAt: { gte: session.createdAt },
+        paidAt: { gte: shiftStart },
       },
       _sum: { totalVnd: true },
     });
     return {
       shiftPaidVnd: result._sum.totalVnd ?? 0,
-      shiftStartedAt: session.createdAt.toISOString(),
+      shiftStartedAt: shiftStart.toISOString(),
     };
   }
 }

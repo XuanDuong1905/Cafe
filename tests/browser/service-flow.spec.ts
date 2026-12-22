@@ -28,9 +28,9 @@ test('real UI: customer request, approval, KDS, full invoice, manager report and
     await expect(
       customer.getByRole('heading', { name: 'Hôm nay bạn uống gì?' }),
     ).toBeVisible();
-    const drink = customer.locator('.menu-card').filter({ hasText: 'Bạc xỉu' });
+    const drink = customer.locator('.menu-card').filter({ hasText: 'Caffè Latte' });
     await drink
-      .getByRole('button', { name: 'Thêm Bạc xỉu' })
+      .getByRole('button', { name: 'Thêm Caffè Latte' })
       .click({ clickCount: 2 });
     await customer.getByRole('button', { name: 'Gửi yêu cầu' }).click();
     await expect(
@@ -64,7 +64,7 @@ test('real UI: customer request, approval, KDS, full invoice, manager report and
     await expect(
       receipt
         .getByRole('row')
-        .filter({ hasText: 'Bạc xỉu' })
+        .filter({ hasText: 'Caffè Latte' })
         .getByRole('cell')
         .nth(1),
     ).toHaveText('2');
@@ -176,7 +176,7 @@ test('unavailable item reason reaches customer, cancellation unlocks empty-sessi
   );
   try {
     await customer.goto('/menu?qr=QR-B04');
-    await customer.getByRole('button', { name: 'Thêm Bạc xỉu' }).click();
+    await customer.getByRole('button', { name: 'Thêm Caffè Latte' }).click();
     await customer.getByRole('button', { name: 'Gửi yêu cầu' }).click();
     await login(pos, '/pos', 'server', 'Server@123');
     await pos.getByRole('button', { name: 'Duyệt yêu cầu' }).click();
@@ -227,7 +227,7 @@ test('HTTP LAN-like origin can submit and cancel orders without randomUUID', asy
     expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe(
       'undefined',
     );
-    await page.getByRole('button', { name: 'Thêm Bạc xỉu' }).click();
+    await page.getByRole('button', { name: 'Thêm Caffè Latte' }).click();
     const sent = page.waitForRequest(
       (request) =>
         request.method() === 'POST' && request.url().endsWith('/api/orders'),
