@@ -16,9 +16,7 @@ import type {
   ServiceSessionDto,
   SessionCloseReason,
   TableDto,
-  TableStatus,
 } from '@cafe/contracts';
-import type { PrismaClient } from '@prisma/client';
 
 import { ServiceError } from './errors.js';
 
@@ -62,9 +60,9 @@ export interface ServiceTransaction {
   ): Promise<{ fingerprint: string; result: unknown } | null>;
   saveReceipt(key: string, fingerprint: string, result: unknown): Promise<void>;
   findTableById(tableId: string): Promise<TableDto | null>;
+  getMenuItemsByIds(ids: string[]): Promise<Map<string, MenuItemRecord>>;
   findOpenSessionByTableId(tableId: string): Promise<ServiceSessionDto | null>;
   findSessionById(sessionId: string): Promise<ServiceSessionDto | null>;
-  updateTableStatus(tableId: string, status: TableStatus): Promise<TableDto>;
 
   createSession(input: {
     tableId: string;
@@ -121,6 +119,7 @@ export interface ServiceRepository {
   getMenuItemsByIds(ids: string[]): Promise<Map<string, MenuItemRecord>>;
   findTableByQrCode(qrCode: string): Promise<TableDto | null>;
   findTableById(tableId: string): Promise<TableDto | null>;
+  getMenuItemsByIds(ids: string[]): Promise<Map<string, MenuItemRecord>>;
   listTables(): Promise<TableDto[]>;
 
   findOpenSessionByTableId(tableId: string): Promise<ServiceSessionDto | null>;
@@ -133,7 +132,6 @@ export interface ServiceRepository {
   findOrderItemById(
     itemId: string,
   ): Promise<{ item: OrderItemDto; order: OrderDto } | null>;
-  listAuditLogsByOrderItemId(itemId: string): Promise<OrderItemAuditLogDto[]>;
 }
 
 interface InternalOrderRecord {
@@ -257,7 +255,6 @@ function buildOrderDto(
 }
 
 export interface InMemoryServiceRepositoryOptions {
-  prisma?: PrismaClient;
   initialTables?: TableDto[];
   initialMenuItems?: MenuItemRecord[];
   /** Test hook to simulate PostgreSQL commit failure (TC-19). */
@@ -266,12 +263,10 @@ export interface InMemoryServiceRepositoryOptions {
 
 export class InMemoryServiceRepository implements ServiceRepository {
   private state: InternalState;
-  private readonly prisma?: PrismaClient;
   private readonly fallbackMenu: Map<string, MenuItemRecord>;
   private readonly shouldFailNextTransaction?: () => boolean;
 
   constructor(options: InMemoryServiceRepositoryOptions = {}) {
-    this.prisma = options.prisma;
     this.shouldFailNextTransaction = options.shouldFailNextTransaction;
     this.fallbackMenu = new Map(
       (options.initialMenuItems ?? FALLBACK_MENU_ITEMS).map((m) => [
@@ -336,6 +331,8 @@ export class InMemoryServiceRepository implements ServiceRepository {
         return table ? structuredClone(table) : null;
       },
 
+      getMenuItemsByIds: (ids) => this.getMenuItemsByIds(ids),
+
       findOpenSessionByTableId: async (tableId) => {
         for (const session of target.sessions.values()) {
           if (session.tableId === tableId && session.status === 'OPEN') {
@@ -348,15 +345,6 @@ export class InMemoryServiceRepository implements ServiceRepository {
       findSessionById: async (sessionId) => {
         const session = target.sessions.get(sessionId);
         return session ? structuredClone(session) : null;
-      },
-
-      updateTableStatus: async (tableId, status) => {
-        const table = target.tables.get(tableId);
-        if (!table) {
-          throw new ServiceError(404, 'INVALID_QR', 'Không tìm thấy bàn.');
-        }
-        table.status = status;
-        return structuredClone(table);
       },
 
       createSession: async (input) => {
@@ -617,32 +605,10 @@ export class InMemoryServiceRepository implements ServiceRepository {
       return found;
     }
 
-    if (this.prisma) {
-      try {
-        const rows = await this.prisma.menuItem.findMany({
-          where: { id: { in: uniqueIds } },
-          select: {
-            id: true,
-            code: true,
-            name: true,
-            priceVnd: true,
-            available: true,
-          },
-        });
-        for (const row of rows) {
-          found.set(row.id, row);
-        }
-      } catch {
-        // Fall back to local menu items when PostgreSQL is unavailable.
-      }
-    }
-
     for (const id of uniqueIds) {
-      if (!found.has(id)) {
-        const fallback = this.fallbackMenu.get(id);
-        if (fallback) {
-          found.set(id, structuredClone(fallback));
-        }
+      const fallback = this.fallbackMenu.get(id);
+      if (fallback) {
+        found.set(id, structuredClone(fallback));
       }
     }
 
@@ -746,11 +712,5 @@ export class InMemoryServiceRepository implements ServiceRepository {
       item: structuredClone(item),
       order: buildOrderDto(this.state, order),
     };
-  }
-
-  public async listAuditLogsByOrderItemId(
-    itemId: string,
-  ): Promise<OrderItemAuditLogDto[]> {
-    return structuredClone(this.state.auditLogs.get(itemId) ?? []);
   }
 }

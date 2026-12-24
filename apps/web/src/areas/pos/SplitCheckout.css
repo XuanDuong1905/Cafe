@@ -1,8 +1,8 @@
 .pos-split-checkout {
-  margin-block: 0.75rem;
-  border: 1px solid var(--line);
+  margin-block: 0.5rem;
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  background: var(--paper);
+  background: var(--bg-paper);
   overflow-wrap: anywhere;
 }
 
@@ -37,6 +37,11 @@
   min-inline-size: 0;
   inline-size: 100%;
   min-block-size: 44px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface);
+  color: var(--ink-strong);
 }
 
 .pos-split-row small {
@@ -44,7 +49,7 @@
 }
 
 .pos-split-row input[aria-invalid='true'] + small {
-  color: var(--red);
+  color: var(--status-red);
 }
 
 .pos-split-checkout button {
@@ -52,6 +57,13 @@
 }
 
 .pos-pending-lines {
+  margin: 0;
   padding-inline-start: 1.25rem;
   overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+
+.pos-cancel-form {
+  display: grid;
+  gap: 10px;
 }

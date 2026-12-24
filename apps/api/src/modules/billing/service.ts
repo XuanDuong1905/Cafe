@@ -285,11 +285,11 @@ export class BillingService {
   }
 
   private requireServer(staff: StaffUserContext) {
-    if (staff.role !== 'SERVER')
+    if (staff.role !== 'SERVER' && staff.role !== 'MANAGER')
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ phục vụ được xử lý hóa đơn.',
+        'Chỉ phục vụ hoặc quản lý được xử lý hóa đơn.',
       );
   }
 
@@ -574,12 +574,18 @@ export class BillingService {
     this.requireServer(staff);
     if (!this.pendingStore)
       return this.createInvoiceImpl(body, staff, idempotencyKey);
-    const order = body?.orderId
-      ? await this.repository.findOrderById(body.orderId)
+    const normalizedOrderId =
+      typeof body?.orderId === 'string' ? body.orderId.trim() : '';
+    const order = normalizedOrderId
+      ? await this.repository.findOrderById(normalizedOrderId)
       : null;
     if (!order) return this.createInvoiceImpl(body, staff, idempotencyKey);
     return this.withTableLock(order.tableId, () =>
-      this.createInvoiceImpl(body, staff, idempotencyKey),
+      this.createInvoiceImpl(
+        { ...body, orderId: normalizedOrderId },
+        staff,
+        idempotencyKey,
+      ),
     );
   }
 

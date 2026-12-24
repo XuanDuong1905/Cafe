@@ -53,6 +53,17 @@ export class PrismaServiceRepository implements ServiceRepository {
         const row = await db.table.findUnique({ where: { id } });
         return row ? mapTable(row) : null;
       },
+      getMenuItemsByIds: async (ids) => {
+        const rows = await db.menuItem.findMany({
+          where: { id: { in: ids } },
+        });
+        return new Map(
+          rows.map((row) => [
+            row.id,
+            { ...row, available: row.available && row.status === 'CON_MON' },
+          ]),
+        );
+      },
       findOpenSessionByTableId: async (tableId) => {
         const row = await db.serviceSession.findFirst({
           where: { tableId, status: 'OPEN' },
@@ -67,8 +78,6 @@ export class PrismaServiceRepository implements ServiceRepository {
         });
         return row ? mapSession(row, row.table.code) : null;
       },
-      updateTableStatus: async (id, status) =>
-        mapTable(await db.table.update({ where: { id }, data: { status } })),
       createSession: async (input) => {
         const row = await db.serviceSession.create({
           data: input,
@@ -119,7 +128,11 @@ export class PrismaServiceRepository implements ServiceRepository {
       createOrder: async ({ items, ...input }) =>
         checkedOrder(
           await db.order.create({
-            data: { ...input, items: { create: items } },
+            data: {
+              id: `ORD-${randomBytes(3).toString('hex').toUpperCase()}`,
+              ...input,
+              items: { create: items },
+            },
             include: orderInclude,
           }),
         ),
@@ -205,16 +218,8 @@ export class PrismaServiceRepository implements ServiceRepository {
       }
     }
   }
-  async getMenuItemsByIds(ids: string[]) {
-    const rows = await this.prisma.menuItem.findMany({
-      where: { id: { in: ids } },
-    });
-    return new Map(
-      rows.map((row) => [
-        row.id,
-        { ...row, available: row.available && row.status === 'CON_MON' },
-      ]),
-    );
+  getMenuItemsByIds(ids: string[]) {
+    return this.handle(this.prisma).getMenuItemsByIds(ids);
   }
   getReceipt(key: string) {
     return this.prisma.serviceReceipt.findUnique({ where: { key } });
@@ -265,13 +270,5 @@ export class PrismaServiceRepository implements ServiceRepository {
   }
   findOrderItemById(id: string) {
     return this.handle(this.prisma).findOrderItemById(id);
-  }
-  async listAuditLogsByOrderItemId(orderItemId: string) {
-    return (
-      await this.prisma.orderItemAuditLog.findMany({
-        where: { orderItemId },
-        orderBy: { createdAt: 'asc' },
-      })
-    ).map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
   }
 }

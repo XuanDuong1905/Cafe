@@ -8,6 +8,15 @@ import {
   TableStatus,
 } from '@prisma/client';
 
+if (
+  process.env.NODE_ENV === 'production' &&
+  process.env.ALLOW_PROD_SEED !== 'true'
+) {
+  throw new Error(
+    '[seed] Refusing to run demo seed in production. Set ALLOW_PROD_SEED=true only if intentional.',
+  );
+}
+
 const prisma = new PrismaClient();
 
 function hashPassword(password: string, salt: string): string {
@@ -15,85 +24,195 @@ function hashPassword(password: string, salt: string): string {
   return `scrypt$${salt}$${derived}`;
 }
 
+// Demo catalog sourced from https://www.starbucks.com/menu
 const categories = [
-  { code: 'CA-PHE', name: 'Cà phê', sortOrder: 1 },
-  { code: 'TRA', name: 'Trà trái cây', sortOrder: 2 },
-  { code: 'DA-XAY', name: 'Đá xay & Sữa', sortOrder: 3 },
+  { code: 'HOT-COFFEE', name: 'Hot Coffee & Espresso', sortOrder: 1 },
+  { code: 'COLD-COFFEE', name: 'Cold Coffee & Espresso', sortOrder: 2 },
+  { code: 'MATCHA', name: 'Matcha', sortOrder: 3 },
+  { code: 'FRAPPUCCINO', name: 'Coffee Frappuccino®', sortOrder: 4 },
 ];
 
 const menuItems: Array<{
   code: string;
   name: string;
   description: string;
+  imageUrl: string;
   priceVnd: number;
   status: MenuItemStatus;
   categoryCode: string;
 }> = [
   {
-    code: 'CA-PHE-SUA',
-    name: 'Cà phê sữa',
-    description: 'Cà phê phin pha sữa đặc.',
-    priceVnd: 30000,
+    code: 'CAFFE-AMERICANO',
+    name: 'Caffè Americano',
+    description:
+      'Espresso pha cùng nước nóng tạo lớp crema mỏng mịn, giữ trọn hương vị đậm đà và chiều sâu hạt rang.',
+    imageUrl: '/drinks/caffe-americano.png',
+    priceVnd: 65000,
     status: MenuItemStatus.CON_MON,
-    categoryCode: 'CA-PHE',
+    categoryCode: 'HOT-COFFEE',
   },
   {
-    code: 'CA-PHE-MUOI',
-    name: 'Cà phê muối',
-    description: 'Cà phê đen phủ kem muối.',
-    priceVnd: 35000,
+    code: 'CAFFE-LATTE',
+    name: 'Caffè Latte',
+    description:
+      'Espresso đậm vị cân bằng cùng sữa tươi đánh nóng và lớp bọt sữa mịn nhẹ, êm dịu dễ uống.',
+    imageUrl: '/drinks/caffe-latte.png',
+    priceVnd: 75000,
     status: MenuItemStatus.CON_MON,
-    categoryCode: 'CA-PHE',
+    categoryCode: 'HOT-COFFEE',
   },
   {
-    code: 'BAC-XIU',
-    name: 'Bạc xỉu',
-    description: 'Sữa tươi pha cà phê.',
-    priceVnd: 32000,
+    code: 'CAPPUCCINO',
+    name: 'Cappuccino',
+    description:
+      'Espresso rang đậm ẩn dưới lớp bọt sữa dày mịn được đánh bông chuẩn tay barista.',
+    imageUrl: '/drinks/cappuccino.png',
+    priceVnd: 75000,
     status: MenuItemStatus.CON_MON,
-    categoryCode: 'CA-PHE',
+    categoryCode: 'HOT-COFFEE',
   },
   {
-    code: 'TRA-DAO',
-    name: 'Trà đào',
-    description: 'Trà đen pha đào ngâm và sả.',
-    priceVnd: 35000,
+    code: 'CARAMEL-MACCHIATO',
+    name: 'Caramel Macchiato',
+    description:
+      'Sữa tươi đánh nóng quyện siro vani, nhấn espresso và phủ sốt caramel ngọt ngào đặc trưng.',
+    imageUrl: '/drinks/caramel-macchiato.png',
+    priceVnd: 85000,
     status: MenuItemStatus.CON_MON,
-    categoryCode: 'TRA',
+    categoryCode: 'HOT-COFFEE',
   },
   {
-    code: 'TRA-VAI',
-    name: 'Trà vải hoa nhài',
-    description: 'Trà lài pha vải ngâm.',
-    priceVnd: 38000,
+    code: 'COLD-BREW',
+    name: 'Cold Brew',
+    description:
+      'Ủ lạnh thủ công suốt 20 giờ từ hạt cà phê phối trộn riêng, vị mượt mà, hậu ngọt tự nhiên và ít chua.',
+    imageUrl: '/drinks/cold-brew.png',
+    priceVnd: 75000,
     status: MenuItemStatus.CON_MON,
-    categoryCode: 'TRA',
+    categoryCode: 'COLD-COFFEE',
   },
   {
-    code: 'TRA-CHANH',
-    name: 'Trà chanh mật ong',
-    description: 'Trà xanh pha mật ong và chanh.',
-    priceVnd: 28000,
+    code: 'VANILLA-COLD-BREW',
+    name: 'Vanilla Sweet Cream Cold Brew',
+    description:
+      'Cold Brew ủ lạnh 20 giờ thoảng hương vani, phủ lớp kem sữa vani nhà làm tan chảy mềm mịn.',
+    imageUrl: '/drinks/vanilla-sweet-cream-cold-brew.png',
+    priceVnd: 85000,
     status: MenuItemStatus.CON_MON,
-    categoryCode: 'TRA',
+    categoryCode: 'COLD-COFFEE',
+  },
+  {
+    code: 'BROWN-SUGAR-SHAKEN',
+    name: 'Iced Brown Sugar Oatmilk Shaken Espresso',
+    description:
+      'Blonde Espresso lắc tay cùng đường nâu và quế thơm, rót đầy sữa yến mạch và đá mát lạnh.',
+    imageUrl: '/drinks/iced-brown-sugar-oatmilk-shaken-espresso.png',
+    priceVnd: 92000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'COLD-COFFEE',
+  },
+  {
+    code: 'ICED-CARAMEL-MACCHIATO',
+    name: 'Iced Caramel Macchiato',
+    description:
+      'Espresso đậm vị kết hợp siro vani, sữa tươi và đá, hoàn thiện bằng lớp sốt caramel béo thơm.',
+    imageUrl: '/drinks/iced-caramel-macchiato.png',
+    priceVnd: 85000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'COLD-COFFEE',
+  },
+  {
+    code: 'ICED-MATCHA-LATTE',
+    name: 'Iced Matcha Latte',
+    description:
+      'Trà xanh matcha nghiền mịn pha cùng sữa tươi, siro cổ điển và đá viên — mát lành, thơm dịu.',
+    imageUrl: '/drinks/iced-matcha-latte.png',
+    priceVnd: 85000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'MATCHA',
   },
   {
     code: 'MATCHA-LATTE',
     name: 'Matcha Latte',
-    description: 'Matcha pha sữa tươi.',
-    priceVnd: 45000,
+    description:
+      'Matcha ceremonial hòa quyện sữa tươi đánh nóng mịn mượt, cân bằng vị thanh chát và ngọt dịu.',
+    imageUrl: '/drinks/matcha-latte.png',
+    priceVnd: 85000,
     status: MenuItemStatus.CON_MON,
-    categoryCode: 'DA-XAY',
+    categoryCode: 'MATCHA',
   },
   {
-    code: 'CHOCOLATE-DA-XAY',
-    name: 'Chocolate đá xay',
-    description: 'Cacao xay đá với kem tươi.',
-    priceVnd: 48000,
+    code: 'ICED-LAVENDER-MATCHA',
+    name: 'Iced Lavender Cream Matcha',
+    description:
+      'Matcha thượng hạng pha sữa tươi đá lạnh, phủ lớp kem lạnh hương oải hương thanh nhã.',
+    imageUrl: '/drinks/iced-lavender-cream-matcha.png',
+    priceVnd: 95000,
     status: MenuItemStatus.TAM_HET,
-    categoryCode: 'DA-XAY',
+    categoryCode: 'MATCHA',
+  },
+  {
+    code: 'MATCHA-CREME-FRAPP',
+    name: 'Matcha Crème Frappuccino®',
+    description:
+      'Trà xanh matcha xay nhuyễn cùng sữa tươi và đá mịn, phủ kem tươi đánh bông thơm béo.',
+    imageUrl: '/drinks/matcha-creme-frappuccino.png',
+    priceVnd: 95000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'MATCHA',
+  },
+  {
+    code: 'COFFEE-FRAPP',
+    name: 'Coffee Frappuccino®',
+    description:
+      'Cà phê rang xay nhuyễn cùng sữa và đá lạnh — thức uống đá xay kinh điển đậm vị cà phê.',
+    imageUrl: '/drinks/coffee-frappuccino.png',
+    priceVnd: 85000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'FRAPPUCCINO',
+  },
+  {
+    code: 'CARAMEL-FRAPP',
+    name: 'Caramel Frappuccino®',
+    description:
+      'Siro caramel hòa quyện cà phê, sữa và đá xay, phủ kem tươi cùng sốt caramel bơ thơm ngậy.',
+    imageUrl: '/drinks/caramel-frappuccino.png',
+    priceVnd: 92000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'FRAPPUCCINO',
+  },
+  {
+    code: 'CARAMEL-RIBBON-CRUNCH',
+    name: 'Caramel Ribbon Crunch Frappuccino®',
+    description:
+      'Cà phê caramel đá xay phân tầng cùng sốt caramel đậm, kem tươi và lớp đường caramel giòn rụm.',
+    imageUrl: '/drinks/caramel-ribbon-crunch-frappuccino.png',
+    priceVnd: 98000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'FRAPPUCCINO',
+  },
+  {
+    code: 'MOCHA-COOKIE-CRUMBLE',
+    name: 'Mocha Cookie Crumble Frappuccino®',
+    description:
+      'Cà phê Frappuccino® Roast xay cùng sốt mocha và vụn sô-cô-la, phủ kem vani và bánh quy giòn.',
+    imageUrl: '/drinks/mocha-cookie-crumble-frappuccino.png',
+    priceVnd: 98000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'FRAPPUCCINO',
   },
 ];
+
+const legacyMenuCodes = [
+  'CA-PHE-SUA',
+  'CA-PHE-MUOI',
+  'BAC-XIU',
+  'TRA-DAO',
+  'TRA-VAI',
+  'TRA-CHANH',
+  'CHOCOLATE-DA-XAY',
+];
+const legacyCategoryCodes = ['CA-PHE', 'TRA', 'DA-XAY'];
 
 const tables = [
   { code: 'B01', name: 'Bàn 01', area: 'Tầng trệt', qrCode: 'QR-B01' },
@@ -148,6 +267,7 @@ try {
         code: item.code,
         name: item.name,
         description: item.description,
+        imageUrl: item.imageUrl,
         priceVnd: item.priceVnd,
         available,
         status: item.status,
@@ -156,12 +276,38 @@ try {
       update: {
         name: item.name,
         description: item.description,
+        imageUrl: item.imageUrl,
         priceVnd: item.priceVnd,
         available,
         status: item.status,
         categoryId,
       },
     });
+  }
+
+  // Safely retire legacy sample items: delete if unused, otherwise discontinue so historical orders remain intact.
+  const legacyItems = await prisma.menuItem.findMany({
+    where: { code: { in: legacyMenuCodes } },
+    include: { _count: { select: { orderItems: true } } },
+  });
+  for (const legacy of legacyItems) {
+    if (legacy._count.orderItems === 0) {
+      await prisma.menuItem.delete({ where: { id: legacy.id } });
+    } else {
+      await prisma.menuItem.update({
+        where: { id: legacy.id },
+        data: { status: MenuItemStatus.NGUNG_BAN, available: false },
+      });
+    }
+  }
+  for (const code of legacyCategoryCodes) {
+    const cat = await prisma.category.findUnique({
+      where: { code },
+      include: { _count: { select: { menuItems: true } } },
+    });
+    if (cat && cat._count.menuItems === 0) {
+      await prisma.category.delete({ where: { id: cat.id } });
+    }
   }
 
   for (const table of tables) {
@@ -193,8 +339,6 @@ try {
       update: {
         fullName: staff.fullName,
         role: staff.role,
-        passwordHash: staff.passwordHash,
-        isActive: true,
       },
     });
   }

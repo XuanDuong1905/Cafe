@@ -283,13 +283,13 @@ async function unavailableFixture(
 ) {
   const row = await table();
   const tea = await runtime.prisma.menuItem.findUniqueOrThrow({
-    where: { code: 'TRA-DAO' },
+    where: { code: 'ICED-MATCHA-LATTE' },
   });
   const items = [{ menuItemId: tea.id, quantity: 1 }];
   const withServedCoffee = options.withServedCoffee ?? true;
   if (withServedCoffee) {
     const coffee = await runtime.prisma.menuItem.findUniqueOrThrow({
-      where: { code: 'CA-PHE-SUA' },
+      where: { code: 'CAFFE-AMERICANO' },
     });
     items.push({ menuItemId: coffee.id, quantity: 2 });
   }
@@ -357,7 +357,7 @@ for (const initialStatus of ['CONFIRMED', 'PREPARING'] as const) {
       before.items.find((item) => item.id === teaLine.id)?.status,
       initialStatus,
     );
-    assert.equal(before.totalVnd, 95000);
+    assert.equal(before.totalVnd, 215000);
 
     const reported = await request<OrderItemActionResponse>(
       unavailablePath,
@@ -390,12 +390,12 @@ for (const initialStatus of ['CONFIRMED', 'PREPARING'] as const) {
     );
     assert.equal(
       reported.order.totalVnd,
-      95000,
+      215000,
       'reporting must not remove the tea from the total',
     );
-    assert.equal(pendingOrder.totalVnd, 95000);
+    assert.equal(pendingOrder.totalVnd, 215000);
     assert.equal(pendingOrder.paidVnd, 0);
-    assert.equal(pendingOrder.remainingVnd, 95000);
+    assert.equal(pendingOrder.remainingVnd, 215000);
 
     const cancelled = await request<UpdateOrderItemResponse>(
       editPath,
@@ -407,8 +407,8 @@ for (const initialStatus of ['CONFIRMED', 'PREPARING'] as const) {
     );
     assert.equal(cancelled.item.status, 'CANCELLED');
     assert.equal(cancelled.item.unavailableReason, unavailableReason);
-    assert.equal(cancelled.order.totalVnd, 60000);
-    assert.equal(cancelled.order.remainingVnd, 60000);
+    assert.equal(cancelled.order.totalVnd, 130000);
+    assert.equal(cancelled.order.remainingVnd, 130000);
     assert.equal(cancelled.auditLog.actorType, 'CUSTOMER');
     const history = await runtime.prisma.orderItemAuditLog.findMany({
       where: { orderItemId: teaLine.id },
@@ -439,7 +439,7 @@ test('PA04 TC-TT-07: payment waits for cancellation of the reported item', async
   );
   assert.equal(before.invoices.length, 0);
   assert.equal(before.paidVnd, 0);
-  assert.equal(before.remainingVnd, 95000);
+  assert.equal(before.remainingVnd, 215000);
   const openOrder = await request<OrderDto>(
     `/orders/${orderId}`,
     undefined,
@@ -462,8 +462,8 @@ test('PA04 TC-TT-07: payment waits for cancellation of the reported item', async
     `/invoices/${checkout.invoice.id}/confirm`,
     { paymentMethod: 'CASH' },
   );
-  assert.equal(paid.invoice.totalVnd, 60000);
-  assert.equal(paid.receipt.totalVnd, 60000);
+  assert.equal(paid.invoice.totalVnd, 130000);
+  assert.equal(paid.receipt.totalVnd, 130000);
   assert.equal(paid.order.remainingVnd, 0);
   assert.equal(paid.closedSession, true);
 });
@@ -485,7 +485,7 @@ test('PA04 TC-TT-02: closing without payment waits for cancellation of the repor
     approved.sessionToken,
   );
   assert.equal(before.status, 'OPEN');
-  assert.equal(before.remainingVnd, 35000);
+  assert.equal(before.remainingVnd, 85000);
 
   await request(
     editPath,
@@ -594,8 +594,8 @@ test('PA04 QD-08: a previously closed order preserves its invoice and totals', a
     staff.token,
   );
   assert.equal(legacy.status, 'PAID');
-  assert.equal(legacy.totalVnd, 60000);
-  assert.equal(legacy.paidVnd, 60000);
+  assert.equal(legacy.totalVnd, 130000);
+  assert.equal(legacy.paidVnd, 130000);
   assert.equal(legacy.remainingVnd, 0);
   const history = await request<OrderInvoicesResponse>(
     `/orders/${orderId}/invoices`,
@@ -627,7 +627,7 @@ test('PA04 QD-08: a previously closed order preserves its invoice and totals', a
     manager.token,
   );
   assert.equal(details.table.name, 'Bàn đổi tên sau khi thu');
-  assert.equal(details.paidVnd, 60000);
+  assert.equal(details.paidVnd, 130000);
   assert.equal(details.invoiceCount, 1);
   assert.equal(details.invoices[0].id, paid.invoice.id);
   assert.deepEqual(details.invoices[0].receipt, paid.receipt);
@@ -640,7 +640,7 @@ test('PA04 QD-08: a previously closed order preserves its invoice and totals', a
     manager.token,
   );
   const legacyRevenue = report.orders.find((order) => order.id === orderId);
-  assert.equal(legacyRevenue?.collectedVndInPeriod, 60000);
+  assert.equal(legacyRevenue?.collectedVndInPeriod, 130000);
   assert.equal(legacyRevenue.invoiceCount, 1);
 });
 
@@ -714,7 +714,7 @@ test('PA04 TC-TT-07: checkout declines an order with an undelivered item', async
   );
   assert.equal(history.pendingInvoice, null);
   assert.equal(history.paidVnd, 0);
-  assert.equal(history.remainingVnd, 95000);
+  assert.equal(history.remainingVnd, 215000);
 });
 
 test('PA04 TC-PC-02: checkout waits for resolution of a reported item', async () => {
@@ -737,7 +737,7 @@ test('PA04 TC-PC-02: checkout waits for resolution of a reported item', async ()
     { status: 201 },
   );
   assert.equal(checkout.invoice.status, 'PENDING');
-  assert.equal(checkout.invoice.totalVnd, 60000);
+  assert.equal(checkout.invoice.totalVnd, 130000);
 });
 
 test('PA04 TC-TT-02: checkout locks customer changes until staff cancels it', async () => {
@@ -751,7 +751,7 @@ test('PA04 TC-TT-02: checkout locks customer changes until staff cancels it', as
     { status: 201, key },
   );
   assert.equal(awaiting.invoice.status, 'PENDING');
-  assert.equal(awaiting.invoice.totalVnd, 95000);
+  assert.equal(awaiting.invoice.totalVnd, 215000);
   assert.equal(awaiting.order.status, 'PAYMENT_PENDING');
   assert.equal(awaiting.table.status, 'PAYMENT_PENDING');
   assert.equal(awaiting.order.paidVnd, 0);
@@ -776,7 +776,7 @@ test('PA04 TC-TT-02: checkout locks customer changes until staff cancels it', as
   );
   assert.equal(existing.pendingInvoice?.id, awaiting.invoice.id);
   assert.equal(existing.invoices.length, 0);
-  assert.equal(existing.remainingVnd, 95000);
+  assert.equal(existing.remainingVnd, 215000);
 
   const { id: itemId, menuItemId } = order.items[0];
   const addBody = { items: [{ menuItemId, quantity: 1 }] };
@@ -830,7 +830,7 @@ test('PA04 TC-TT-02: checkout locks customer changes until staff cancels it', as
   );
   assert.equal(updated.id, order.id);
   assert.equal(updated.items.length, order.items.length + 1);
-  assert.equal(updated.totalVnd, 95000 + order.items[0].unitPriceVnd);
+  assert.equal(updated.totalVnd, 215000 + order.items[0].unitPriceVnd);
   const replay = await postInvoice<CheckoutResponse>(
     historyPath,
     {},
@@ -888,7 +888,7 @@ test('PA04 TC-TT-08: confirmation with the same key collects only once', async (
   });
   assert.equal(paid.invoice.id, invoiceId);
   assert.equal(paid.invoice.status, 'PAID');
-  assert.equal(paid.receipt.totalVnd, 95000);
+  assert.equal(paid.receipt.totalVnd, 215000);
   assert.equal(paid.order.status, 'PAID');
   assert.equal(paid.order.remainingVnd, 0);
   assert.ok(
@@ -929,7 +929,7 @@ test('PA04 TC-TT-08: confirmation with the same key collects only once', async (
   assert.equal(history.pendingInvoice, null);
   assert.equal(history.invoices.length, 1);
   assert.equal(history.invoices[0].id, invoiceId);
-  assert.equal(history.paidVnd, 95000);
+  assert.equal(history.paidVnd, 215000);
 });
 
 test('PA04 TC-TT-02: legacy payment endpoint rejects a new collection', async () => {
@@ -950,7 +950,7 @@ test('PA04 TC-TT-02: legacy payment endpoint rejects a new collection', async ()
   assert.equal(history.pendingInvoice, null);
 });
 
-test('PA04 TC-TT-03/07: a 30,000 VND partial payment keeps the session open until the remaining 65,000 VND is paid', async () => {
+test('PA04 TC-TT-03/07: a 65,000 VND partial payment keeps the session open until the remaining 150,000 VND is paid', async () => {
   const { approved, teaLine, editPath } = await unavailableFixture({
     fromPreparing: true,
   });
@@ -964,7 +964,7 @@ test('PA04 TC-TT-03/07: a 30,000 VND partial payment keeps the session open unti
     { status: 201 },
   );
   assert.equal(partial.invoice.status, 'PENDING');
-  assert.equal(partial.invoice.totalVnd, 30000);
+  assert.equal(partial.invoice.totalVnd, 65000);
   assert.deepEqual(
     partial.invoice.allocations.map(
       ({ orderItemId, quantity, unitPriceVnd }) => ({
@@ -973,11 +973,11 @@ test('PA04 TC-TT-03/07: a 30,000 VND partial payment keeps the session open unti
         unitPriceVnd,
       }),
     ),
-    [{ orderItemId: coffee.id, quantity: 1, unitPriceVnd: 30000 }],
+    [{ orderItemId: coffee.id, quantity: 1, unitPriceVnd: 65000 }],
   );
   assert.equal(partial.order.status, 'PAYMENT_PENDING');
   assert.equal(partial.table.status, 'PAYMENT_PENDING');
-  assert.equal(partial.order.totalVnd, 95000);
+  assert.equal(partial.order.totalVnd, 215000);
   assert.equal(partial.order.paidVnd, 0);
   assert.ok(partial.order.items.every((item) => item.paidQuantity === 0));
   for (const body of [{ note: 'Ít đá' }, { cancel: true }]) {
@@ -1002,11 +1002,11 @@ test('PA04 TC-TT-03/07: a 30,000 VND partial payment keeps the session open unti
   );
   assert.equal(first.invoice.id, partial.invoice.id);
   assert.equal(first.invoice.status, 'PAID');
-  assert.equal(first.receipt.totalVnd, 30000);
+  assert.equal(first.receipt.totalVnd, 65000);
   assert.equal(first.receipt.statusLabel, 'Đã thu hóa đơn');
   assert.equal(first.order.status, 'OPEN');
-  assert.equal(first.order.paidVnd, 30000);
-  assert.equal(first.order.remainingVnd, 65000);
+  assert.equal(first.order.paidVnd, 65000);
+  assert.equal(first.order.remainingVnd, 150000);
   assert.equal(
     first.order.items.find((item) => item.id === coffee.id)?.paidQuantity,
     1,
@@ -1053,8 +1053,8 @@ test('PA04 TC-TT-03/07: a 30,000 VND partial payment keeps the session open unti
     undefined,
     staff.token,
   );
-  assert.equal(afterRejections.paidVnd, 30000);
-  assert.equal(afterRejections.remainingVnd, 65000);
+  assert.equal(afterRejections.paidVnd, 65000);
+  assert.equal(afterRejections.remainingVnd, 150000);
   assert.equal(afterRejections.pendingInvoice, null);
   assert.deepEqual(afterRejections.cancelledInvoices, []);
   assert.deepEqual(
@@ -1076,7 +1076,7 @@ test('PA04 TC-TT-03/07: a 30,000 VND partial payment keeps the session open unti
     {},
     { status: 201 },
   );
-  assert.equal(remainder.invoice.totalVnd, 65000);
+  assert.equal(remainder.invoice.totalVnd, 150000);
   assert.deepEqual(
     new Map(
       remainder.invoice.allocations.map((line) => [
@@ -1095,10 +1095,10 @@ test('PA04 TC-TT-03/07: a 30,000 VND partial payment keeps the session open unti
       paymentMethod: 'BANK_TRANSFER',
     },
   );
-  assert.equal(final.receipt.totalVnd, 65000);
+  assert.equal(final.receipt.totalVnd, 150000);
   assert.equal(final.receipt.statusLabel, 'Đã thanh toán đủ');
   assert.equal(final.order.status, 'PAID');
-  assert.equal(final.order.paidVnd, 95000);
+  assert.equal(final.order.paidVnd, 215000);
   assert.equal(final.order.remainingVnd, 0);
   assert.ok(
     final.order.items.every((item) => item.paidQuantity === item.quantity),
@@ -1113,14 +1113,14 @@ test('PA04 TC-TT-03/07: a 30,000 VND partial payment keeps the session open unti
     undefined,
     staff.token,
   );
-  assert.equal(history.paidVnd, 95000);
+  assert.equal(history.paidVnd, 215000);
   assert.equal(history.pendingInvoice, null);
   assert.equal(history.invoices.length, 2);
   assert.deepEqual(
     new Map(history.invoices.map((invoice) => [invoice.id, invoice.totalVnd])),
     new Map([
-      [first.invoice.id, 30000],
-      [final.invoice.id, 65000],
+      [first.invoice.id, 65000],
+      [final.invoice.id, 150000],
     ]),
   );
 });
@@ -1156,7 +1156,7 @@ test('PA04 TC-TT-07: partial checkout validates allocations and waits for an unr
   const blocked = await postInvoice<ApiError>(path, body, { status: 409 });
   assert.equal(blocked.code, 'UNRESOLVED_UNAVAILABLE_ITEMS');
   const history = await request<CheckoutHistory>(path, undefined, staff.token);
-  assert.equal(history.totalVnd, 95000);
+  assert.equal(history.totalVnd, 215000);
   assert.equal(history.paidVnd, 0);
   assert.equal(history.pendingInvoice, null);
   assert.deepEqual(history.invoices, []);
@@ -1172,8 +1172,8 @@ test('PA04 TC-TT-07: partial checkout validates allocations and waits for an unr
   const allowed = await postInvoice<InvoiceCheckoutResponse>(path, body, {
     status: 201,
   });
-  assert.equal(allowed.invoice.totalVnd, 30000);
-  assert.equal(allowed.order.totalVnd, 60000);
+  assert.equal(allowed.invoice.totalVnd, 65000);
+  assert.equal(allowed.order.totalVnd, 130000);
 });
 
 test('PA04 TC-TT-08: two servers attempting the same partial allocation reserve it only once', async () => {
@@ -1234,7 +1234,7 @@ test('PA04 TC-TT-08: two servers attempting the same partial allocation reserve 
       staff.token,
     );
     assert.equal(history.pendingInvoice?.id, winner.invoice.id);
-    assert.equal(winner.invoice.totalVnd, 30000);
+    assert.equal(winner.invoice.totalVnd, 65000);
     assert.equal(history.paidVnd, 0);
     assert.deepEqual(history.invoices, []);
   } finally {
@@ -1255,7 +1255,7 @@ test('PA04 TC-TT-08: the same partial checkout key accepts reordered allocations
     { allocations },
     { status: 201, key },
   );
-  assert.equal(pending.invoice.totalVnd, 65000);
+  assert.equal(pending.invoice.totalVnd, 150000);
   assert.deepEqual(
     await postInvoice<InvoiceCheckoutResponse>(
       path,
@@ -1305,7 +1305,7 @@ test('PA04 TC-QT-02/07: posts split receipts on their Vietnam payment dates and 
     where: { id: order.id },
     data: { createdAt: new Date(`${orderDay}T12:00:00+07:00`) },
   });
-  const coffee = order.items.find((item) => item.unitPriceVnd === 30000);
+  const coffee = order.items.find((item) => item.unitPriceVnd === 65000);
   assert.ok(coffee);
   const allocations = [{ orderItemId: coffee.id, quantity: 1 }];
   let paidAt = Date.parse(`${firstDay}T23:59:59.999+07:00`);
@@ -1343,15 +1343,15 @@ test('PA04 TC-QT-02/07: posts split receipts on their Vietnam payment dates and 
     firstKey,
   );
   assert.equal(first.invoice.paidAt, '2026-12-20T16:59:59.999Z');
-  assert.equal(first.invoice.totalVnd, 30000);
+  assert.equal(first.invoice.totalVnd, 65000);
   assert.equal(first.closedSession, false);
   const whileOpen = await report(firstDay);
   const openEntry = whileOpen.orders.find((item) => item.id === order.id);
   assert.equal(openEntry?.status, 'OPEN');
-  assert.equal(openEntry.paidVnd, 30000);
-  assert.equal(openEntry.collectedVndInPeriod, 30000);
+  assert.equal(openEntry.paidVnd, 65000);
+  assert.equal(openEntry.collectedVndInPeriod, 65000);
   assert.equal(openEntry.invoiceCount, 1);
-  assert.equal(whileOpen.totalRevenueVnd, baseline.daily[0].revenueVnd + 30000);
+  assert.equal(whileOpen.totalRevenueVnd, baseline.daily[0].revenueVnd + 65000);
   assert.equal(whileOpen.paymentCount, baseline.daily[0].paymentCount + 1);
   assert.equal(
     whileOpen.completedOrderCount,
@@ -1371,7 +1371,7 @@ test('PA04 TC-QT-02/07: posts split receipts on their Vietnam payment dates and 
     randomUUID(),
   );
   assert.equal(final.invoice.paidAt, '2026-12-20T17:00:00.000Z');
-  assert.equal(final.invoice.totalVnd, 65000);
+  assert.equal(final.invoice.totalVnd, 150000);
   assert.equal(final.closedSession, true);
   assert.deepEqual(
     await billing.confirmCheckout(
@@ -1385,36 +1385,36 @@ test('PA04 TC-QT-02/07: posts split receipts on their Vietnam payment dates and 
 
   const bothDays = await report(firstDay, finalDay);
   assert.equal(bothDays.timezone, '+07:00');
-  assert.equal(bothDays.totalRevenueVnd, baseline.totalRevenueVnd + 95000);
+  assert.equal(bothDays.totalRevenueVnd, baseline.totalRevenueVnd + 215000);
   assert.equal(bothDays.paymentCount, baseline.paymentCount + 2);
   assert.equal(bothDays.completedOrderCount, baseline.completedOrderCount + 1);
   assert.deepEqual(bothDays.daily, [
     {
       date: firstDay,
-      revenueVnd: baseline.daily[0].revenueVnd + 30000,
+      revenueVnd: baseline.daily[0].revenueVnd + 65000,
       paymentCount: baseline.daily[0].paymentCount + 1,
       completedOrderCount: baseline.daily[0].completedOrderCount,
     },
     {
       date: finalDay,
-      revenueVnd: baseline.daily[1].revenueVnd + 65000,
+      revenueVnd: baseline.daily[1].revenueVnd + 150000,
       paymentCount: baseline.daily[1].paymentCount + 1,
       completedOrderCount: baseline.daily[1].completedOrderCount + 1,
     },
   ]);
   const closedEntry = bothDays.orders.find((item) => item.id === order.id);
   assert.equal(closedEntry?.status, 'PAID');
-  assert.equal(closedEntry.paidVnd, 95000);
-  assert.equal(closedEntry.collectedVndInPeriod, 95000);
+  assert.equal(closedEntry.paidVnd, 215000);
+  assert.equal(closedEntry.collectedVndInPeriod, 215000);
   assert.equal(closedEntry.invoiceCount, 2);
   for (const [day, amount] of [
-    [firstDay, 30000],
-    [finalDay, 65000],
+    [firstDay, 65000],
+    [finalDay, 150000],
   ] as const) {
     const oneDay = await report(day);
     const entry = oneDay.orders.find((item) => item.id === order.id);
     assert.equal(entry?.collectedVndInPeriod, amount);
-    assert.equal(entry.paidVnd, 95000);
+    assert.equal(entry.paidVnd, 215000);
     assert.equal(entry.invoiceCount, 1);
   }
 
@@ -1426,8 +1426,8 @@ test('PA04 TC-QT-02/07: posts split receipts on their Vietnam payment dates and 
   assert.deepEqual(
     details.invoices.map(({ id, totalVnd }) => ({ id, totalVnd })),
     [
-      { id: first.invoice.id, totalVnd: 30000 },
-      { id: final.invoice.id, totalVnd: 65000 },
+      { id: first.invoice.id, totalVnd: 65000 },
+      { id: final.invoice.id, totalVnd: 150000 },
     ],
   );
   const listOn = (day: string) =>
@@ -1454,7 +1454,7 @@ test('PA04 TC-QT-02/07: posts split receipts on their Vietnam payment dates and 
   );
   assert.equal(backwards.code, 'VALIDATION_ERROR');
   context.diagnostic(
-    `Order ${order.id}: ${first.invoice.id} collected 30000 on ${firstDay}; ${final.invoice.id} collected 65000 on ${finalDay}`,
+    `Order ${order.id}: ${first.invoice.id} collected 65000 on ${firstDay}; ${final.invoice.id} collected 150000 on ${finalDay}`,
   );
 });
 

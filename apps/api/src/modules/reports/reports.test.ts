@@ -249,4 +249,40 @@ describe('ReportsService & Router (TV2)', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('rejects revenue report ranges over 366 days and paginates orders report with true totalCount', async () => {
+    const service = createReportsFixture();
+
+    await assert.rejects(
+      () => service.getRevenueReport({ from: '0001-01-01', to: '9999-12-31' }),
+      (err: unknown) =>
+        err instanceof ServiceError &&
+        err.statusCode === 400 &&
+        err.code === 'VALIDATION_ERROR',
+    );
+
+    await assert.rejects(
+      () => service.getRevenueReport({ from: '2025-01-01', to: '2026-01-02' }),
+      (err: unknown) =>
+        err instanceof ServiceError &&
+        err.statusCode === 400 &&
+        err.code === 'VALIDATION_ERROR',
+    );
+
+    const page1 = await service.getOrdersReport({ limit: 2, offset: 0 });
+    assert.equal(page1.totalCount, 3);
+    assert.equal(page1.items.length, 2);
+
+    const page2 = await service.getOrdersReport({ limit: 2, offset: 2 });
+    assert.equal(page2.totalCount, 3);
+    assert.equal(page2.items.length, 1);
+
+    await assert.rejects(
+      () => service.getOrdersReport({ limit: 201 }),
+      (err: unknown) =>
+        err instanceof ServiceError &&
+        err.statusCode === 400 &&
+        err.code === 'VALIDATION_ERROR',
+    );
+  });
 });

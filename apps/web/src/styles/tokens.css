@@ -1,0 +1,91 @@
+/* G18. CAFÉ — Design Tokens (Editorial Specialty Café + Ops Tinh gọn) */
+:root {
+  /* Core brand palette anchored to public/logos/logo_2.jpg */
+  --bg-paper: #f5f2ea;
+  --bg-subtle: #ece7db;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #faf8f3;
+  --bg-chrome: rgba(245, 242, 234, 0.86);
+  --bg-chrome-dark: rgba(7, 30, 84, 0.94);
+
+  /* Ink & contrast hierarchy (WCAG AA >= 4.5:1) */
+  --ink-strong: #0c1a36;
+  --ink-body: #253147;
+  --ink-muted: #536076;
+  --ink-placeholder: #626e82;
+
+  /* Hairline dividers */
+  --border-default: #dcd4c4;
+  --border-soft: #eae3d5;
+  --border-strong: #c7bda8;
+
+  /* Cobalt brand ink */
+  --brand: #0033a0;
+  --brand-hover: #002578;
+  --brand-active: #001c5c;
+  --brand-soft: #e8effd;
+  --brand-border: #bdd0f6;
+  --brand-deep: #071e54;
+  --on-brand: #ffffff;
+  --on-brand-muted: #c8d7f5;
+
+  /* Semantic status palette (WCAG AA >= 4.5:1) */
+  --status-green: #166534;
+  --status-green-bg: #e7f7ee;
+  --status-green-border: #b8e6ca;
+  --status-green-dot: #16a34a;
+
+  --status-amber: #9a3412;
+  --status-amber-bg: #fff3e6;
+  --status-amber-border: #f8d4ad;
+  --status-amber-dot: #d97706;
+
+  --status-blue: #0033a0;
+  --status-blue-bg: #e8effd;
+  --status-blue-border: #bdd0f6;
+  --status-blue-dot: #0033a0;
+
+  --status-red: #b91c1c;
+  --status-red-bg: #fdecec;
+  --status-red-border: #f8c6c6;
+  --status-red-dot: #dc2626;
+
+  --status-muted: #4b5568;
+  --status-muted-bg: #eeeae0;
+  --status-muted-border: #dcd4c4;
+
+  /* Typography (Unified sans voice + monospace strictly for codes/receipts) */
+  --font-editorial: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', sans-serif;
+  --font-sans: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas,
+    monospace;
+
+  /* Radii (crisp, restrained corners rather than puffy SaaS cards) */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-pill: 9999px;
+
+  /* Elevation (subtle hairline-first depth) */
+  --shadow-xs: 0 1px 2px rgba(12, 26, 54, 0.04);
+  --shadow-sm: 0 2px 8px rgba(12, 26, 54, 0.06);
+  --shadow-md: 0 8px 20px rgba(12, 26, 54, 0.09);
+  --shadow-dialog: 0 20px 44px rgba(12, 26, 54, 0.2);
+
+  /* Motion curves & timings (emil-design-eng / animate / apple-design) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-press: 120ms;
+  --dur-fast: 160ms;
+  --dur-ui: 220ms;
+  --dur-modal: 240ms;
+
+  /* Layout metrics */
+  --topbar-height: 64px;
+  --ops-bar-height: 48px;
+  --container-max: 1280px;
+}

@@ -97,6 +97,7 @@ model MenuItem {
   code        String         @unique
   name        String
   description String         @default("")
+  imageUrl    String?
   priceVnd    Int
   available   Boolean        @default(true)
   status      MenuItemStatus @default(CON_MON)
@@ -278,6 +279,7 @@ model StaffSession {
   createdAt DateTime     @default(now())
 
   @@index([staffId, revokedAt])
+  @@index([expiresAt])
 }
 
 // Durable service receipts are committed atomically with their order changes.
@@ -286,4 +288,6 @@ model ServiceReceipt {
   fingerprint String
   result      Json
   createdAt   DateTime @default(now())
+
+  @@index([createdAt])
 }

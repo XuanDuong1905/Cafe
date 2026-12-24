@@ -14,6 +14,9 @@ import type { ReportsRepository } from './repository.js';
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_REVENUE_RANGE_DAYS = 366;
+const DEFAULT_ORDERS_LIMIT = 100;
+const MAX_ORDERS_LIMIT = 200;
 const VALID_ORDER_STATUSES = new Set<OrderStatus>([
   'OPEN',
   'PAYMENT_PENDING',
@@ -115,20 +118,44 @@ export class ReportsService {
       );
     }
 
+    const limit = query.limit ?? DEFAULT_ORDERS_LIMIT;
+    const offset = query.offset ?? 0;
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_ORDERS_LIMIT) {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        `Tham số limit phải là số nguyên từ 1 đến ${MAX_ORDERS_LIMIT}.`,
+      );
+    }
+    if (!Number.isInteger(offset) || offset < 0) {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Tham số offset phải là số nguyên không âm.',
+      );
+    }
+
     const toExclusiveUtc = toStartUtc
       ? new Date(toStartUtc.getTime() + DAY_MS)
       : undefined;
 
-    const items = await this.repository.listOrders({
+    const filter = {
       fromUtc,
       toExclusiveUtc,
       tableId,
       status,
-    });
+      limit,
+      offset,
+    };
+
+    const [items, totalCount] = await Promise.all([
+      this.repository.listOrders(filter),
+      this.repository.countOrders(filter),
+    ]);
 
     return {
       items,
-      totalCount: items.length,
+      totalCount,
     };
   }
 
@@ -159,6 +186,17 @@ export class ReportsService {
     }
 
     const toExclusiveUtc = new Date(toStartUtc.getTime() + DAY_MS);
+    const totalDays = Math.round(
+      (toExclusiveUtc.getTime() - fromUtc.getTime()) / DAY_MS,
+    );
+    if (totalDays > MAX_REVENUE_RANGE_DAYS) {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        `Khoảng thời gian báo cáo doanh thu tối đa là ${MAX_REVENUE_RANGE_DAYS} ngày.`,
+        { from, to, maxDays: MAX_REVENUE_RANGE_DAYS },
+      );
+    }
 
     const [invoices, completedOrders, orders] = await Promise.all([
       this.repository.listInvoicesPaidInRange(fromUtc, toExclusiveUtc),

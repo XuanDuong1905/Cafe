@@ -13,6 +13,7 @@ import type {
   TableDto,
 } from '@cafe/contracts';
 import express, { type ErrorRequestHandler } from 'express';
+import { ZodError } from 'zod';
 
 import type { StaffUserContext } from '../service/auth.js';
 import { ServiceError } from '../service/errors.js';
@@ -358,6 +359,13 @@ describe('BillingService & Router (TV2)', () => {
         res.status(err.statusCode).json(err.toApiError());
         return;
       }
+      if (err instanceof ZodError) {
+        res.status(400).json({
+          code: 'VALIDATION_ERROR',
+          message: 'Dữ liệu không hợp lệ.',
+        } satisfies ApiError);
+        return;
+      }
       res
         .status(500)
         .json({ code: 'INTERNAL_ERROR', message: 'error' } satisfies ApiError);
@@ -390,15 +398,28 @@ describe('BillingService & Router (TV2)', () => {
       });
       assert.equal(forbidden.status, 403);
 
+      const badPayload = await fetch(`${baseUrl}/api/invoices`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-staff-role': 'MANAGER',
+          'x-staff-id': 'manager-1',
+        },
+        body: JSON.stringify({ orderId: 123, paymentMethod: 'CASH' }),
+      });
+      assert.equal(badPayload.status, 400);
+
       const legacy = await service.createInvoice(
-        { orderId: 'ord-1', paymentMethod: 'CASH' }, serverStaff, 'http-idem-1',
+        { orderId: 'ord-1', paymentMethod: 'CASH' },
+        serverStaff,
+        'http-idem-1',
       );
       const ok = await fetch(`${baseUrl}/api/invoices`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-staff-role': 'SERVER',
-          'x-staff-id': 'server-1',
+          'x-staff-role': 'MANAGER',
+          'x-staff-id': 'manager-1',
           'idempotency-key': 'http-idem-1',
         },
         body: JSON.stringify({ orderId: 'ord-1', paymentMethod: 'CASH' }),

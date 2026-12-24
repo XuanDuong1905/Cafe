@@ -28,9 +28,9 @@ test('real UI: customer request, approval, KDS, full invoice, manager report and
     await expect(
       customer.getByRole('heading', { name: 'Hôm nay bạn uống gì?' }),
     ).toBeVisible();
-    const drink = customer.locator('.menu-card').filter({ hasText: 'Bạc xỉu' });
+    const drink = customer.locator('.menu-card').filter({ hasText: 'Caffè Latte' });
     await drink
-      .getByRole('button', { name: 'Thêm Bạc xỉu' })
+      .getByRole('button', { name: 'Thêm Caffè Latte' })
       .click({ clickCount: 2 });
     await customer.getByRole('button', { name: 'Gửi yêu cầu' }).click();
     await expect(
@@ -103,7 +103,7 @@ test('real UI: customer request, approval, KDS, full invoice, manager report and
     await expect(
       receipt
         .getByRole('row')
-        .filter({ hasText: 'Bạc xỉu' })
+        .filter({ hasText: 'Caffè Latte' })
         .getByRole('cell')
         .nth(1),
     ).toHaveText('2');
@@ -183,7 +183,7 @@ test('route guards and admin create/edit forms', async ({
     await form.getByLabel('Mã', { exact: true }).fill('UI-TEST');
     await form.getByLabel('Tên', { exact: true }).fill('Món kiểm thử UI');
     await form.getByLabel('Giá bán (VND)').fill('22000');
-    await form.getByLabel('Nhóm món').selectOption({ label: 'Trà trái cây' });
+    await form.getByLabel('Nhóm món').selectOption({ label: 'Matcha' });
     await form.getByRole('button', { name: 'Lưu', exact: true }).click();
     await expect(
       page.getByRole('cell', { name: 'Món kiểm thử UI UI-TEST' }),
@@ -216,7 +216,7 @@ test('unavailable item reason reaches customer, cancellation unlocks empty-sessi
   );
   try {
     await customer.goto('/menu?qr=QR-B04');
-    await customer.getByRole('button', { name: 'Thêm Bạc xỉu' }).click();
+    await customer.getByRole('button', { name: 'Thêm Caffè Latte' }).click();
     await customer.getByRole('button', { name: 'Gửi yêu cầu' }).click();
     await login(pos, '/pos', 'server', 'Server@123');
     await pos.getByRole('button', { name: 'Duyệt yêu cầu' }).click();
@@ -294,7 +294,7 @@ test('HTTP LAN-like origin can submit and cancel orders without randomUUID', asy
     expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe(
       'undefined',
     );
-    await page.getByRole('button', { name: 'Thêm Bạc xỉu' }).click();
+    await page.getByRole('button', { name: 'Thêm Caffè Latte' }).click();
     const sent = page.waitForRequest(
       (request) =>
         request.method() === 'POST' && request.url().endsWith('/api/orders'),
@@ -426,10 +426,10 @@ test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the rema
   try {
     await customer.goto('/menu?qr=QR-B05');
     await customer
-      .getByRole('button', { name: 'Thêm Cà phê sữa', exact: true })
+      .getByRole('button', { name: 'Thêm Caffè Americano', exact: true })
       .click({ clickCount: 2 });
     await customer
-      .getByRole('button', { name: 'Thêm Trà đào', exact: true })
+      .getByRole('button', { name: 'Thêm Iced Matcha Latte', exact: true })
       .click();
     await customer.getByRole('button', { name: 'Gửi yêu cầu' }).click();
     await login(pos, '/pos', 'server', 'Server@123');
@@ -447,11 +447,11 @@ test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the rema
     const coffee = kds
       .locator('article')
       .filter({ hasText: 'B05' })
-      .filter({ hasText: 'Cà phê sữa' });
+      .filter({ hasText: 'Caffè Americano' });
     const tea = kds
       .locator('article')
       .filter({ hasText: 'B05' })
-      .filter({ hasText: 'Trà đào' });
+      .filter({ hasText: 'Iced Matcha Latte' });
     await coffee.getByRole('button', { name: 'Bắt đầu pha' }).click();
     await tea.getByRole('button', { name: 'Bắt đầu pha' }).click();
     await coffee.getByRole('button', { name: 'Pha xong' }).click();
@@ -460,7 +460,7 @@ test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the rema
     const full = pos.getByRole('button', { name: 'Chốt hóa đơn', exact: true });
     const split = pos.getByText('Tách hóa đơn', { exact: true });
     const quantity = pos.getByRole('spinbutton', {
-      name: 'Số lượng thu · Cà phê sữa',
+      name: 'Số lượng thu · Caffè Americano',
     });
     const create = pos.getByRole('button', { name: 'Tạo hóa đơn riêng' });
     const confirm = pos.getByRole('button', {
@@ -480,12 +480,12 @@ test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the rema
     await pos.keyboard.press('Shift+Tab');
     await expect(split).toBeFocused();
     await expect(
-      pos.getByRole('spinbutton', { name: 'Số lượng thu · Trà đào' }),
+      pos.getByRole('spinbutton', { name: 'Số lượng thu · Iced Matcha Latte' }),
     ).toHaveCount(0);
     await expect(create).toBeDisabled();
     await quantity.fill('1');
     await expect(
-      pos.getByText('Thu riêng 30.000 ₫', { exact: true }),
+      pos.getByText('Thu riêng 65.000 ₫', { exact: true }),
     ).toBeVisible();
     for (const width of [320, 360, 768, 1024, 1280, 1440]) {
       await pos.setViewportSize({ width, height: 844 });
@@ -514,7 +514,7 @@ test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the rema
       name: 'Món trong hóa đơn chờ',
     });
     await expect(
-      pendingLines.getByText('Cà phê sữa × 1 · 30.000 ₫'),
+      pendingLines.getByText('Caffè Americano × 1 · 65.000 ₫'),
     ).toBeVisible();
     await pos
       .getByRole('button', { name: 'Hủy hóa đơn chờ', exact: true })
@@ -528,7 +528,7 @@ test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the rema
     await quantity.fill('1');
     await create.click();
     await expect(
-      pendingLines.getByText('Cà phê sữa × 1 · 30.000 ₫'),
+      pendingLines.getByText('Caffè Americano × 1 · 65.000 ₫'),
     ).toBeVisible();
     await confirm.click();
     const receipt = pos.getByRole('region', { name: 'Hóa đơn đã thu' });
@@ -536,7 +536,7 @@ test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the rema
       receipt.getByText('Đã thu hóa đơn', { exact: true }),
     ).toBeVisible();
     await expect(
-      receipt.getByText('Tổng đã thu 30.000 ₫ · Còn lại 65.000 ₫', {
+      receipt.getByText('Tổng đã thu 65.000 ₫ · Còn lại 150.000 ₫', {
         exact: true,
       }),
     ).toBeVisible();
@@ -546,7 +546,7 @@ test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the rema
     ).toBeVisible();
     await expect(
       customer.getByText(
-        'Tổng: 95.000 ₫ · Đã trả: 30.000 ₫ · Còn lại: 65.000 ₫',
+        'Tổng: 215.000 ₫ · Đã trả: 65.000 ₫ · Còn lại: 150.000 ₫',
       ),
     ).toBeVisible();
 
@@ -563,7 +563,7 @@ test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the rema
     await full.click();
     await expect(pendingLines.getByRole('listitem')).toHaveCount(2);
     await expect(
-      pos.getByText('Hóa đơn chờ thu 65.000 ₫.', { exact: true }),
+      pos.getByText('Hóa đơn chờ thu 150.000 ₫.', { exact: true }),
     ).toBeVisible();
     await pos.getByLabel('Phương thức').selectOption('BANK_TRANSFER');
     await pos.route(checkoutApi, (route) =>
@@ -583,10 +583,10 @@ test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the rema
     await receipt.getByRole('button', { name: 'Xem lịch sử hóa đơn' }).click();
     await expect(receipt.getByRole('article')).toHaveCount(2);
     await expect(
-      receipt.getByText('Đã thu: 30.000 ₫', { exact: true }),
+      receipt.getByText('Đã thu: 65.000 ₫', { exact: true }),
     ).toBeVisible();
     await expect(
-      receipt.getByText('Đã thu: 65.000 ₫', { exact: true }),
+      receipt.getByText('Đã thu: 150.000 ₫', { exact: true }),
     ).toBeVisible();
     expect(errors).toEqual([]);
   } finally {

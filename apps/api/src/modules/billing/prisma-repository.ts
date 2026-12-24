@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type {
   InvoiceAllocationDto,
   InvoiceDto,
@@ -326,8 +327,9 @@ export class PrismaBillingRepository implements BillingRepository {
           try {
             const created = await prismaTx.invoice.create({
               data: {
-                id: input.id,
-                createdAt: input.createdAt,
+                id:
+                  input.id ?? `INV-${randomBytes(3).toString('hex').toUpperCase()}`,
+                ...(input.createdAt ? { createdAt: input.createdAt } : {}),
                 orderId: input.orderId,
                 idempotencyKey: input.idempotencyKey ?? null,
                 paymentMethod: input.paymentMethod,
@@ -389,14 +391,16 @@ export class PrismaBillingRepository implements BillingRepository {
         },
 
         incrementItemPaidQuantities: async (updates) => {
-          for (const update of updates) {
-            await prismaTx.orderItem.update({
-              where: { id: update.orderItemId },
-              data: {
-                paidQuantity: { increment: update.addQuantity },
-              },
-            });
-          }
+          await Promise.all(
+            updates.map((update) =>
+              prismaTx.orderItem.update({
+                where: { id: update.orderItemId },
+                data: {
+                  paidQuantity: { increment: update.addQuantity },
+                },
+              }),
+            ),
+          );
         },
 
         markOrderStatus: async (orderId, status, paidAt) => {

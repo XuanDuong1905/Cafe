@@ -48,40 +48,40 @@ Hoá đơn và tổng đã ghi của lượt kết thúc trước thay đổi gi
 
 ### Ví dụ từ seed
 
-Dùng [ba phiên nhân viên](auth-catalog.md#health-và-phiên-nhân-viên) và helper [Send-Cafe](README.md#cách-chạy-ví-dụ). Các ví dụ bắt đầu ở bàn trống trên DB test mới. Hai dòng của B05 có hai cà phê sữa giá 30.000 ₫/ly và một trà đào giá 35.000 ₫. Các phép lấy ID chọn từ response theo mã món seed.
+Dùng [ba phiên nhân viên](auth-catalog.md#health-và-phiên-nhân-viên) và helper [Send-Cafe](README.md#cách-chạy-ví-dụ). Các ví dụ bắt đầu ở bàn trống trên DB test mới. Hai dòng của B05 có hai Caffè Americano giá 65.000 ₫/ly và một Iced Matcha Latte giá 85.000 ₫. Các phép lấy ID chọn từ response theo mã món seed.
 
 ~~~powershell
 $items = (Send-Cafe GET '/menu').Body.items
-$coffee = $items | Where-Object code -eq 'CA-PHE-SUA'
-$tea = $items | Where-Object code -eq 'TRA-DAO'
+$coffee = $items | Where-Object code -eq 'CAFFE-AMERICANO'
+$tea = $items | Where-Object code -eq 'ICED-MATCHA-LATTE'
 $cafeCart = @(
-    @{ menuItemId = $coffee.id; quantity = 2; expectedPriceVnd = 30000 }
-    @{ menuItemId = $tea.id; quantity = 1; expectedPriceVnd = 35000 }
+    @{ menuItemId = $coffee.id; quantity = 2; expectedPriceVnd = 65000 }
+    @{ menuItemId = $tea.id; quantity = 1; expectedPriceVnd = 85000 }
 )
 Send-Cafe GET '/tables/QR-B05/access' # 200, hasSessionAccess = false, order = null
 $placed = Send-Cafe POST '/orders' -Headers @{ 'Idempotency-Key' = [guid]::NewGuid().ToString() } -Json @{
     qrCode = 'QR-B05'; items = $cafeCart
-} # 202, mode = PENDING, request.totalVnd = 95000
+} # 202, mode = PENDING, request.totalVnd = 215000
 $requestId = $placed.Body.request.id
 $pendingHeaders = @{ 'x-pending-token' = $placed.Body.pendingToken }
 Send-Cafe GET "/order-requests/$requestId" -Headers $pendingHeaders # 200, mode = PENDING
 Send-Cafe GET '/service/pos/overview' -Headers $server # 200, pendingRequests có requestId
 $approved = Send-Cafe POST "/orders/$requestId/approve" -Headers $server -Json @{}
-# 200, order.status = OPEN, order.totalVnd = 95000, sessionToken có giá trị
+# 200, order.status = OPEN, order.totalVnd = 215000, sessionToken có giá trị
 $orderId = $approved.Body.order.id
 $guest = @{ 'x-session-token' = $approved.Body.sessionToken }
 $coffeeLine = ($approved.Body.order.items | Where-Object menuItemId -eq $coffee.id).id
 $teaLine = ($approved.Body.order.items | Where-Object menuItemId -eq $tea.id).id
 Send-Cafe GET "/orders/$orderId" -Headers $guest # 200, items có 2 dòng
 Send-Cafe PATCH "/orders/$orderId/items/$coffeeLine" -Headers $guest -Json @{ note = 'Ít đá' }
-# 200, item.note = Ít đá, order.totalVnd = 95000
+# 200, item.note = Ít đá, order.totalVnd = 215000
 Send-Cafe GET '/service/kds/queue' -Headers $barista # 200, queue có 2 dòng vừa duyệt
 Send-Cafe PATCH "/order-items/$coffeeLine/status" -Headers $barista -Json @{ status = 'PREPARING' }
 Send-Cafe PATCH "/order-items/$coffeeLine/status" -Headers $barista -Json @{ status = 'READY' }
 Send-Cafe POST "/order-items/$coffeeLine/served" -Headers $server -Json @{}
 # Mỗi request 200, item.status lần lượt PREPARING, READY, SERVED
 Send-Cafe POST "/order-items/$teaLine/unavailable" -Headers $barista -Json @{ reason = 'Hết nguyên liệu' }
-# 200, item.status = UNAVAILABLE. Baseline có order.totalVnd = 60000, Task 04 giữ 95000.
+# 200, item.status = UNAVAILABLE. Baseline có order.totalVnd = 130000, Task 04 giữ 215000.
 ~~~
 
 Chạy yêu cầu dưới sau Task 04 và trước khi Task 05 chuyển luồng thu. Đây là ca từ chối của PA04.
@@ -95,7 +95,7 @@ Cả baseline và Task 04 đều có thể tiếp tục bằng xác nhận hủy
 
 ~~~powershell
 Send-Cafe PATCH "/orders/$orderId/items/$teaLine" -Headers $guest -Json @{ cancel = $true }
-# 200, item.status = CANCELLED, order.totalVnd = 60000
+# 200, item.status = CANCELLED, order.totalVnd = 130000
 ~~~
 
 Tách riêng nhánh dưới trên B03 trống để kiểm gọi thêm và đóng không thu. Duyệt yêu cầu đầu và lấy session/token như B05. Dùng hai dòng chưa pha của B03 để giữ độc lập với kịch bản thanh toán B05.
@@ -110,7 +110,7 @@ $b03Order = $b03.Body.order.id
 $b03Guest = @{ 'x-session-token' = $b03.Body.sessionToken }
 $added = Send-Cafe POST "/orders/$b03Order/items" -Headers $b03Guest -Json @{
     items = @(@{ menuItemId = $tea.id; quantity = 1 })
-} # 201, items.Count = 2, totalVnd = 65000
+} # 201, items.Count = 2, totalVnd = 150000
 foreach ($line in $added.Body.items) {
     Send-Cafe PATCH "/orders/$b03Order/items/$($line.id)" -Headers $b03Guest -Json @{ cancel = $true }
 }

@@ -28,20 +28,20 @@ Các lỗi quyền là 401 hoặc 403. Thiếu đơn trả 404 `ORDER_NOT_FOUND`
 
 ## Ví dụ trên dữ liệu thử
 
-Dùng phiên SERVER/BARISTA ở [đăng nhập](auth-catalog.md#health-và-phiên-nhân-viên). Tạo và duyệt đơn như [ví dụ B05](orders.md#ví-dụ-từ-seed) trên bàn khác đang trống. Hai dòng ở giá 30.000 và 35.000 ₫. Cho cả hai qua `PREPARING → READY → SERVED` để chạy kịch bản thu đủ 95.000 ₫. Gán `$payOrderId` và `$payCoffeeLine` từ response đơn vừa tạo, và tạo key bằng `[guid]::NewGuid().ToString()`.
+Dùng phiên SERVER/BARISTA ở [đăng nhập](auth-catalog.md#health-và-phiên-nhân-viên). Tạo và duyệt đơn như [ví dụ B05](orders.md#ví-dụ-từ-seed) trên bàn khác đang trống. Hai dòng ở giá 65.000 và 85.000 ₫. Cho cả hai qua `PREPARING → READY → SERVED` để chạy kịch bản thu đủ 215.000 ₫. Gán `$payOrderId` và `$payCoffeeLine` từ response đơn vừa tạo, và tạo key bằng `[guid]::NewGuid().ToString()`.
 
 | Mốc và bước | Request dưới `/api` | Kết quả cần kiểm |
 | --- | --- | --- |
-| Baseline trên đơn thử đã giao đủ | `POST /invoices` với `{"orderId":"<id>","paymentMethod":"CASH"}` và key mới | 201 `invoice.totalVnd:95000`, `order.status:"PAID"`, `closedSession:true` |
-| Baseline đối soát, cũng chạy được sau thay đổi | `GET /orders/<id>/invoices` với Bearer SERVER | 200 `paidVnd:95000`, `remainingVnd:0`, một hóa đơn đã thu |
-| Task 05 chốt toàn bộ trên fixture khác | `POST /orders/<id>/invoices` với `{}` và key mới | 201 `invoice.status:"PENDING"`, `invoice.totalVnd:95000`, `order.paidVnd:0` |
+| Baseline trên đơn thử đã giao đủ | `POST /invoices` với `{"orderId":"<id>","paymentMethod":"CASH"}` và key mới | 201 `invoice.totalVnd:215000`, `order.status:"PAID"`, `closedSession:true` |
+| Baseline đối soát, cũng chạy được sau thay đổi | `GET /orders/<id>/invoices` với Bearer SERVER | 200 `paidVnd:215000`, `remainingVnd:0`, một hóa đơn đã thu |
+| Task 05 chốt toàn bộ trên fixture khác | `POST /orders/<id>/invoices` với `{}` và key mới | 201 `invoice.status:"PENDING"`, `invoice.totalVnd:215000`, `order.paidVnd:0` |
 | Task 05 hủy nhánh chưa thu | `POST /invoices/<invoiceId>/cancel` với `{"reason":"Khách muốn gọi thêm"}` và key mới | 200 `invoice.status:"CANCELLED"`, `order.status:"OPEN"`, `order.paidVnd:0`. GET lịch sử có hóa đơn hủy và `pendingInvoice:null` |
-| Task 05 thu trên một hóa đơn chờ mới | `POST /invoices/<invoiceId>/confirm` với `{"paymentMethod":"CASH"}` và key mới | 200 `invoice.status:"PAID"`, `order.paidVnd:95000`, `closedSession:true`, bàn `EMPTY` |
+| Task 05 thu trên một hóa đơn chờ mới | `POST /invoices/<invoiceId>/confirm` với `{"paymentMethod":"CASH"}` và key mới | 200 `invoice.status:"PAID"`, `order.paidVnd:215000`, `closedSession:true`, bàn `EMPTY` |
 | Task 05 từ chối hủy sau thu | `POST /invoices/<invoiceId>/cancel` trên ID đã thu với `{"reason":"Thử hủy"}` và key mới | 409 `INVALID_STATE_TRANSITION`. Lịch sử giữ một giao dịch |
-| Task 06 chốt riêng trên fixture 95.000 ₫ khác | `POST /orders/<id>/invoices` với `{"allocations":[{"orderItemId":"<coffeeLine>","quantity":1}]}` và key mới | 201 `invoice.totalVnd:30000`, chưa ghi khoản thu |
-| Task 06 thu đợt đầu và gửi lại cùng lần thu | `POST /invoices/<invoiceId>/confirm` với `{"paymentMethod":"BANK_TRANSFER"}`, chạy hai lần cùng key | Cả hai 200, cùng `invoice.id`, `order.remainingVnd:65000`, `closedSession:false`. GET chỉ có thêm một hóa đơn đã thu |
-| Task 06 tách quá phần chưa trả | Tách 2 ly trên cùng dòng vốn có 2 ly sau khi 1 ly đã thu, dùng key mới | 409 `INVALID_STATE_TRANSITION`. Bảo toàn 30.000 ₫ đã thu |
-| Task 06 phần cuối | Chốt toàn bộ phần còn lại với `{}`, rồi xác nhận thu với key mới dành cho từng thao tác | 201 với `invoice.totalVnd:65000`, rồi 200 với `remainingVnd:0`, `closedSession:true` và đúng hai khoản thu |
+| Task 06 chốt riêng trên fixture 215.000 ₫ khác | `POST /orders/<id>/invoices` với `{"allocations":[{"orderItemId":"<coffeeLine>","quantity":1}]}` và key mới | 201 `invoice.totalVnd:65000`, chưa ghi khoản thu |
+| Task 06 thu đợt đầu và gửi lại cùng lần thu | `POST /invoices/<invoiceId>/confirm` với `{"paymentMethod":"BANK_TRANSFER"}`, chạy hai lần cùng key | Cả hai 200, cùng `invoice.id`, `order.remainingVnd:150000`, `closedSession:false`. GET chỉ có thêm một hóa đơn đã thu |
+| Task 06 tách quá phần chưa trả | Tách 2 ly trên cùng dòng vốn có 2 ly sau khi 1 ly đã thu, dùng key mới | 409 `INVALID_STATE_TRANSITION`. Bảo toàn 65.000 ₫ đã thu |
+| Task 06 phần cuối | Chốt toàn bộ phần còn lại với `{}`, rồi xác nhận thu với key mới dành cho từng thao tác | 201 với `invoice.totalVnd:150000`, rồi 200 với `remainingVnd:0`, `closedSession:true` và đúng hai khoản thu |
 
 Với `Send-Cafe` có thể thực hiện nhánh chốt rồi thu như sau. Dùng đơn mới giao đủ và chạy khi Task 05 đã triển khai. Chạy lại đúng câu lệnh cuối với cùng `$confirmHeaders` để xác nhận retry.
 

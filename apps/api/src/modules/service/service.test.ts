@@ -9,7 +9,13 @@ import { InMemoryServiceRepository, type MenuItemRecord } from './repository.js'
 import { ServiceFlow } from './service.js';
 
 interface RecordedEvent {
-  type: 'order:pending' | 'order:confirmed' | 'order:updated' | 'item:updated' | 'session:closed';
+  type:
+    | 'order:pending'
+    | 'order:pending:cancelled'
+    | 'order:confirmed'
+    | 'order:updated'
+    | 'item:updated'
+    | 'session:closed';
   payload: unknown;
 }
 
@@ -23,6 +29,8 @@ function createFixture(options?: {
 
   const publisher: ServiceEventPublisher = {
     emitOrderPending: (request) => events.push({ type: 'order:pending', payload: request }),
+    emitPendingCancelled: (request) =>
+      events.push({ type: 'order:pending:cancelled', payload: request }),
     emitOrderConfirmed: (payload) => events.push({ type: 'order:confirmed', payload }),
     emitOrderUpdated: (payload) => events.push({ type: 'order:updated', payload }),
     emitItemUpdated: (payload) => events.push({ type: 'item:updated', payload }),
@@ -694,6 +702,72 @@ describe('ServiceFlow acceptance criteria (TV1)', () => {
     );
     assert.equal(
       failFixture.events.some((e) => e.type === 'order:confirmed'),
+      true,
+    );
+  });
+
+  it('grants MANAGER full POS/KDS access, emits cancel realtime + notifyKds on serve, and caps pending requests per table', async () => {
+    const fixture = createFixture();
+    const manager: StaffUserContext = {
+      id: 'manager-1',
+      role: 'MANAGER',
+      fullName: 'Quản lý',
+    };
+
+    // Pending cap: up to 5 concurrent requests allowed on one table, 6th rejected with 429 RATE_LIMITED
+    const pendingIds: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const created = await fixture.service.createOrder({
+        qrCode: 'QR-B01',
+        items: [{ menuItemId: 'coffee', quantity: 1 }],
+      });
+      assert.equal(created.payload.mode, 'PENDING');
+      pendingIds.push(created.payload.request.id);
+    }
+    await assert.rejects(
+      () =>
+        fixture.service.createOrder({
+          qrCode: 'QR-B01',
+          items: [{ menuItemId: 'coffee', quantity: 1 }],
+        }),
+      (err: unknown) =>
+        err instanceof ServiceError &&
+        err.statusCode === 429 &&
+        err.code === 'RATE_LIMITED',
+    );
+
+    // Cancel emits realtime event immediately
+    const cancelled = await fixture.service.cancelPendingRequest(
+      pendingIds[0]!,
+      { staff: manager },
+    );
+    assert.equal(cancelled.request.status, 'CANCELLED');
+    assert.equal(
+      fixture.events.some((e) => e.type === 'order:pending:cancelled'),
+      true,
+    );
+
+    // MANAGER can view POS overview, approve, view KDS, prepare, ready, and serve (with notifyKds: true)
+    const overview = await fixture.service.getPosOverview(manager);
+    assert.equal(overview.pendingRequests.length, 4);
+
+    const approved = await fixture.service.approvePendingRequest(
+      pendingIds[1]!,
+      manager,
+    );
+    const kds = await fixture.service.getKdsQueue(manager);
+    assert.equal(kds.queue.length, 1);
+
+    const itemId = approved.order.items[0]!.id;
+    await fixture.service.updateItemKdsStatus(itemId, 'PREPARING', manager);
+    await fixture.service.updateItemKdsStatus(itemId, 'READY', manager);
+    fixture.events.length = 0;
+    await fixture.service.markItemServed(itemId, manager);
+
+    const servedEvent = fixture.events.find((e) => e.type === 'item:updated');
+    assert.ok(servedEvent);
+    assert.equal(
+      (servedEvent.payload as { notifyKds?: boolean }).notifyKds,
       true,
     );
   });

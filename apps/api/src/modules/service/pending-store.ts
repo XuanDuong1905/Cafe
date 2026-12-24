@@ -75,6 +75,7 @@ redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
 redis.call('SADD', KEYS[2], ARGV[3])
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[2]) + 60)
 redis.call('SADD', KEYS[3], ARGV[3])
+redis.call('EXPIRE', KEYS[3], tonumber(ARGV[2]) + 60)
 if #KEYS == 4 then redis.call('SET', KEYS[4], ARGV[4], 'EX', ARGV[5]) end
 return 1
 `;
@@ -161,20 +162,44 @@ export class RedisPendingStore implements PendingRequestStore {
       return [];
     }
 
+    const rawValues = await this.redis.mget(
+      ...ids.map((id) => REDIS_KEYS.pendingRequest(id)),
+    );
+    const nowMs = Date.now();
     const results: StoredPendingRequest[] = [];
     const staleIds: string[] = [];
+    const expiredRecords: StoredPendingRequest[] = [];
 
-    for (const id of ids) {
-      const record = await this.getPendingRequest(id);
-      if (record) {
-        results.push(record);
-      } else {
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i]!;
+      const raw = rawValues[i];
+      if (!raw) {
         staleIds.push(id);
+        continue;
       }
+      const parsed = JSON.parse(raw) as StoredPendingRequest;
+      if (Date.parse(parsed.request.expiresAt) <= nowMs) {
+        staleIds.push(id);
+        expiredRecords.push(parsed);
+        continue;
+      }
+      results.push(parsed);
     }
 
-    if (staleIds.length > 0) {
-      await this.redis.srem(indexKey, ...staleIds);
+    if (expiredRecords.length > 0 || staleIds.length > 0) {
+      const tx = this.redis.multi();
+      if (staleIds.length > 0) {
+        tx.srem(indexKey, ...staleIds);
+      }
+      for (const expired of expiredRecords) {
+        tx.del(REDIS_KEYS.pendingRequest(expired.request.id));
+        tx.srem(
+          REDIS_KEYS.pendingTableIndex(expired.request.tableId),
+          expired.request.id,
+        );
+        tx.srem(REDIS_KEYS.pendingAllIndex(), expired.request.id);
+      }
+      await tx.exec();
     }
 
     return results.sort(
@@ -256,11 +281,30 @@ export class InMemoryPendingStore implements PendingRequestStore {
     this.now = now;
   }
 
+  private pruneExpired(): void {
+    const now = this.now();
+    for (const [key, entry] of this.pending) {
+      if (
+        entry.expiresAtMs <= now ||
+        Date.parse(entry.value.request.expiresAt) <= now
+      ) {
+        this.pending.delete(key);
+      }
+    }
+    for (const [key, entry] of this.locks) {
+      if (entry.expiresAtMs <= now) this.locks.delete(key);
+    }
+    for (const [key, entry] of this.idempotency) {
+      if (entry.expiresAtMs <= now) this.idempotency.delete(key);
+    }
+  }
+
   public async savePendingRequest(
     record: StoredPendingRequest,
     ttlSeconds = this.defaultPendingTtlSeconds,
     idempotency?: { key: string; response: StoredIdempotencyRecord },
   ): Promise<void> {
+    this.pruneExpired();
     const existing = this.pending.get(record.request.id);
     const cached =
       idempotency &&
@@ -372,6 +416,7 @@ export class InMemoryPendingStore implements PendingRequestStore {
     record: StoredIdempotencyRecord,
     ttlSeconds = DEFAULT_IDEMPOTENCY_TTL_SECONDS,
   ): Promise<void> {
+    this.pruneExpired();
     this.idempotency.set(REDIS_KEYS.idempotency(scope, key), {
       value: structuredClone(record),
       expiresAtMs: this.now() + ttlSeconds * 1000,

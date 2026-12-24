@@ -21,6 +21,7 @@ import type {
   PendingOrderRequestDto,
   PosOverviewResponse,
   TableAccessResponse,
+  TableDto,
   UpdateOrderItemBody,
   UpdateOrderItemResponse,
 } from '@cafe/contracts';
@@ -41,6 +42,8 @@ import type {
   ServiceRepository,
   ServiceTransaction,
 } from './repository.js';
+
+const MAX_PENDING_PER_TABLE = 5;
 
 export interface ServiceFlowOptions {
   repository: ServiceRepository;
@@ -153,14 +156,26 @@ export class ServiceFlow {
       options.sessionToken || '',
       body,
       async (key) => {
-        const table = body?.qrCode
-          ? await this.repository.findTableByQrCode(body.qrCode)
-          : body?.tableId
-            ? await this.repository.findTableById(body.tableId)
+        const normalizedQr = body?.qrCode?.trim();
+        const normalizedTableId = body?.tableId?.trim();
+        const table = normalizedQr
+          ? await this.repository.findTableByQrCode(normalizedQr)
+          : normalizedTableId
+            ? await this.repository.findTableById(normalizedTableId)
             : null;
         return this.withLock(
           table ? REDIS_KEYS.tableLock(table.id) : 'cafe:lock:invalid-table',
-          () => this.createOrderImpl(body, { ...options, idempotencyKey: key }),
+          () =>
+            this.createOrderImpl(
+              {
+                ...body,
+                ...(normalizedQr !== undefined ? { qrCode: normalizedQr } : {}),
+                ...(normalizedTableId !== undefined
+                  ? { tableId: normalizedTableId }
+                  : {}),
+              },
+              { ...options, idempotencyKey: key, resolvedTable: table },
+            ),
         );
       },
     );
@@ -168,7 +183,11 @@ export class ServiceFlow {
 
   private async createOrderImpl(
     body: CreateOrderRequestBody,
-    options: { sessionToken?: string; idempotencyKey?: string } = {},
+    options: {
+      sessionToken?: string;
+      idempotencyKey?: string;
+      resolvedTable?: TableDto | null;
+    } = {},
   ): Promise<{ statusCode: number; payload: CreateOrderResponse }> {
     const idempotencyKey = options.idempotencyKey?.trim();
     if (idempotencyKey) {
@@ -193,11 +212,14 @@ export class ServiceFlow {
 
     const validatedInputs = this.validateOrderItemInputs(body.items);
 
-    const table = body.qrCode
-      ? await this.repository.findTableByQrCode(body.qrCode.trim())
-      : body.tableId
-        ? await this.repository.findTableById(body.tableId.trim())
-        : null;
+    const table =
+      options.resolvedTable !== undefined
+        ? options.resolvedTable
+        : body.qrCode
+          ? await this.repository.findTableByQrCode(body.qrCode.trim())
+          : body.tableId
+            ? await this.repository.findTableById(body.tableId.trim())
+            : null;
 
     if (!table) {
       throw new ServiceError(
@@ -298,6 +320,16 @@ export class ServiceFlow {
           'Phiên truy cập trước đó đã kết thúc. Vui lòng quét lại mã QR tại bàn.',
         );
       }
+    }
+
+    const existingPendingForTable =
+      await this.pendingStore.listPendingRequests(table.id);
+    if (existingPendingForTable.length >= MAX_PENDING_PER_TABLE) {
+      throw new ServiceError(
+        429,
+        'RATE_LIMITED',
+        'Bàn đang có quá nhiều yêu cầu chờ duyệt. Vui lòng đợi nhân viên xác nhận.',
+      );
     }
 
     const nowMs = this.now();
@@ -416,7 +448,8 @@ export class ServiceFlow {
       );
     }
 
-    const isServer = actor.staff?.role === 'SERVER';
+    const isServer =
+      actor.staff?.role === 'SERVER' || actor.staff?.role === 'MANAGER';
     const isOwner = Boolean(
       actor.pendingToken && actor.pendingToken === stored.pendingToken,
     );
@@ -432,11 +465,13 @@ export class ServiceFlow {
       stored.request.id,
       stored.request.tableId,
     );
+    const cancelled: PendingOrderRequestDto = {
+      ...stored.request,
+      status: 'CANCELLED',
+    };
+    this.publisher.emitPendingCancelled?.(cancelled);
     return {
-      request: {
-        ...stored.request,
-        status: 'CANCELLED',
-      },
+      request: cancelled,
     };
   }
 
@@ -452,11 +487,11 @@ export class ServiceFlow {
     staff: StaffUserContext,
     _idempotencyKey?: string,
   ): Promise<ApproveOrderResponse> {
-    if (staff.role !== 'SERVER') {
+    if (staff.role !== 'SERVER' && staff.role !== 'MANAGER') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên phục vụ mới được duyệt yêu cầu.',
+        'Chỉ nhân viên phục vụ hoặc quản lý mới được duyệt yêu cầu.',
       );
     }
 
@@ -670,19 +705,20 @@ export class ServiceFlow {
     body: AddOrderItemsBody,
     options: { sessionToken?: string; idempotencyKey?: string } = {},
   ) {
+    const normalizedOrderId = orderId.trim();
     return this.withIdempotency(
-      `add:${orderId}`,
+      `add:${normalizedOrderId}`,
       options.idempotencyKey,
       options.sessionToken || '',
       body,
       async (key) => {
-        const order = await this.repository.findOrderById(orderId);
+        const order = await this.repository.findOrderById(normalizedOrderId);
         return this.withLock(
           order
             ? REDIS_KEYS.tableLock(order.tableId)
             : 'cafe:lock:invalid-order',
           () =>
-            this.addItemsToOrderImpl(orderId, body, {
+            this.addItemsToOrderImpl(normalizedOrderId, body, {
               ...options,
               idempotencyKey: key,
             }),
@@ -816,8 +852,10 @@ export class ServiceFlow {
     body: UpdateOrderItemBody,
     actor: { sessionToken?: string; staff?: StaffUserContext },
   ): Promise<UpdateOrderItemResponse> {
-    const found = await this.repository.findOrderItemById(itemId);
-    if (!found || found.order.id !== orderId) {
+    const normalizedOrderId = orderId.trim();
+    const normalizedItemId = itemId.trim();
+    const found = await this.repository.findOrderItemById(normalizedItemId);
+    if (!found || found.order.id !== normalizedOrderId) {
       throw new ServiceError(
         404,
         'ORDER_ITEM_NOT_FOUND',
@@ -829,11 +867,11 @@ export class ServiceFlow {
     let actorId: string;
 
     if (actor.staff) {
-      if (actor.staff.role !== 'SERVER') {
+      if (actor.staff.role !== 'SERVER' && actor.staff.role !== 'MANAGER') {
         throw new ServiceError(
           403,
           'FORBIDDEN',
-          'Chỉ khách thuộc lượt hoặc nhân viên phục vụ mới được điều chỉnh/hủy dòng món.',
+          'Chỉ khách thuộc lượt, nhân viên phục vụ hoặc quản lý mới được điều chỉnh/hủy dòng món.',
         );
       }
       actorType = 'STAFF';
@@ -869,8 +907,15 @@ export class ServiceFlow {
 
     if (body.cancel === true) {
       const committed = await this.repository.runInTransaction(async (tx) => {
-        const latestOrder = await tx.findOrderById(orderId);
-        if (!latestOrder || latestOrder.status !== 'OPEN') {
+        const latest = await tx.findOrderItemById(normalizedItemId);
+        if (!latest || latest.order.id !== normalizedOrderId) {
+          throw new ServiceError(
+            404,
+            'ORDER_ITEM_NOT_FOUND',
+            'Không tìm thấy dòng món trong đơn hàng.',
+          );
+        }
+        if (latest.order.status !== 'OPEN') {
           throw new ServiceError(
             409,
             'ORDER_LOCKED_FOR_PAYMENT',
@@ -878,22 +923,14 @@ export class ServiceFlow {
           );
         }
 
-        const latestItem = latestOrder.items.find((item) => item.id === itemId);
-        if (!latestItem) {
-          throw new ServiceError(
-            404,
-            'ORDER_ITEM_NOT_FOUND',
-            'Không tìm thấy dòng món trong đơn hàng.',
-          );
-        }
-        if (latestItem.status === 'UNAVAILABLE' && actorType !== 'CUSTOMER') {
+        if (latest.item.status === 'UNAVAILABLE' && actorType !== 'CUSTOMER') {
           throw new ServiceError(
             403,
             'FORBIDDEN',
             'Chỉ khách của lượt phục vụ được xác nhận hủy món không thể phục vụ.',
           );
         }
-        if (latestItem.paidQuantity > 0) {
+        if (latest.item.paidQuantity > 0) {
           throw new ServiceError(
             409,
             'INVALID_STATE_TRANSITION',
@@ -901,7 +938,7 @@ export class ServiceFlow {
           );
         }
         const updated = await tx.updateOrderItem(
-          itemId,
+          normalizedItemId,
           { status: 'CANCELLED' },
           actorType === 'CUSTOMER'
             ? ['CONFIRMED', 'UNAVAILABLE']
@@ -909,13 +946,13 @@ export class ServiceFlow {
         );
 
         const auditLog = await tx.createAuditLog({
-          orderItemId: itemId,
+          orderItemId: normalizedItemId,
           actorType,
           actorId,
           action: 'CANCEL',
           reason: body.reason?.trim() || 'Khách xác nhận hủy món',
-          previousQuantity: latestItem.quantity,
-          newQuantity: latestItem.quantity,
+          previousQuantity: latest.item.quantity,
+          newQuantity: latest.item.quantity,
         });
 
         return { ...updated, auditLog };
@@ -945,34 +982,27 @@ export class ServiceFlow {
       );
     }
 
-    if (body.quantity !== undefined) {
-      if (!Number.isInteger(body.quantity) || body.quantity <= 0) {
-        throw new ServiceError(
-          400,
-          'VALIDATION_ERROR',
-          'Số lượng món phải là số nguyên dương.',
-        );
-      }
-
-      // QD-05: Increasing quantity must re-check menu availability while keeping locked unitPriceVnd.
-      if (body.quantity > found.item.quantity) {
-        const menuMap = await this.repository.getMenuItemsByIds([
-          found.item.menuItemId,
-        ]);
-        const menuItem = menuMap.get(found.item.menuItemId);
-        if (!menuItem || !menuItem.available) {
-          throw new ServiceError(
-            409,
-            'MENU_ITEM_UNAVAILABLE',
-            `Món "${found.item.name}" hiện đã hết hoặc ngừng bán, không thể tăng số lượng.`,
-          );
-        }
-      }
+    if (
+      body.quantity !== undefined &&
+      (!Number.isInteger(body.quantity) || body.quantity <= 0)
+    ) {
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Số lượng món phải là số nguyên dương.',
+      );
     }
 
     const committed = await this.repository.runInTransaction(async (tx) => {
-      const latestOrder = await tx.findOrderById(orderId);
-      if (!latestOrder || latestOrder.status !== 'OPEN') {
+      const latest = await tx.findOrderItemById(normalizedItemId);
+      if (!latest || latest.order.id !== normalizedOrderId) {
+        throw new ServiceError(
+          404,
+          'ORDER_ITEM_NOT_FOUND',
+          'Không tìm thấy dòng món trong đơn hàng.',
+        );
+      }
+      if (latest.order.status !== 'OPEN') {
         throw new ServiceError(
           409,
           'ORDER_LOCKED_FOR_PAYMENT',
@@ -980,20 +1010,38 @@ export class ServiceFlow {
         );
       }
 
+      // QD-05: Increasing quantity must re-check menu availability inside transaction while keeping locked unitPriceVnd.
+      if (
+        body.quantity !== undefined &&
+        body.quantity > latest.item.quantity
+      ) {
+        const menuMap = await tx.getMenuItemsByIds([latest.item.menuItemId]);
+        const menuItem = menuMap.get(latest.item.menuItemId);
+        if (!menuItem || !menuItem.available) {
+          throw new ServiceError(
+            409,
+            'MENU_ITEM_UNAVAILABLE',
+            `Món "${latest.item.name}" hiện đã hết hoặc ngừng bán, không thể tăng số lượng.`,
+          );
+        }
+      }
+
       const patch: { quantity?: number; note?: string } = {};
       if (body.quantity !== undefined) patch.quantity = body.quantity;
       if (body.note !== undefined) patch.note = body.note.trim();
 
-      const updated = await tx.updateOrderItem(itemId, patch, ['CONFIRMED']);
+      const updated = await tx.updateOrderItem(normalizedItemId, patch, [
+        'CONFIRMED',
+      ]);
       const auditLog = await tx.createAuditLog({
-        orderItemId: itemId,
+        orderItemId: normalizedItemId,
         actorType,
         actorId,
         action: body.quantity !== undefined ? 'UPDATE_QUANTITY' : 'UPDATE_NOTE',
         reason: body.reason?.trim() || null,
-        previousQuantity: found.item.quantity,
+        previousQuantity: latest.item.quantity,
         newQuantity: updated.item.quantity,
-        previousNote: found.item.note,
+        previousNote: latest.item.note,
         newNote: updated.item.note,
       });
 
@@ -1025,11 +1073,11 @@ export class ServiceFlow {
     nextStatus: KdsNextItemStatus,
     staff: StaffUserContext,
   ): Promise<OrderItemActionResponse> {
-    if (staff.role !== 'BARISTA') {
+    if (staff.role !== 'BARISTA' && staff.role !== 'MANAGER') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên pha chế mới được cập nhật tiến độ pha chế.',
+        'Chỉ nhân viên pha chế hoặc quản lý mới được cập nhật tiến độ pha chế.',
       );
     }
 
@@ -1086,11 +1134,11 @@ export class ServiceFlow {
     reason: string,
     staff: StaffUserContext,
   ): Promise<OrderItemActionResponse> {
-    if (staff.role !== 'BARISTA') {
+    if (staff.role !== 'BARISTA' && staff.role !== 'MANAGER') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên pha chế mới được báo món không thể phục vụ.',
+        'Chỉ nhân viên pha chế hoặc quản lý mới được báo món không thể phục vụ.',
       );
     }
 
@@ -1145,11 +1193,11 @@ export class ServiceFlow {
     itemId: string,
     staff: StaffUserContext,
   ): Promise<OrderItemActionResponse> {
-    if (staff.role !== 'SERVER') {
+    if (staff.role !== 'SERVER' && staff.role !== 'MANAGER') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên phục vụ mới được xác nhận đã giao món.',
+        'Chỉ nhân viên phục vụ hoặc quản lý mới được xác nhận đã giao món.',
       );
     }
 
@@ -1171,7 +1219,7 @@ export class ServiceFlow {
       sessionId: committed.order.sessionId,
       tableId: committed.order.tableId,
       item: committed.item,
-      notifyKds: false,
+      notifyKds: true,
     });
     this.publisher.emitOrderUpdated({
       order: committed.order,
@@ -1201,11 +1249,11 @@ export class ServiceFlow {
     sessionId: string,
     staff: StaffUserContext,
   ): Promise<CloseEmptySessionResponse> {
-    if (staff.role !== 'SERVER') {
+    if (staff.role !== 'SERVER' && staff.role !== 'MANAGER') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên phục vụ mới được đóng lượt phục vụ.',
+        'Chỉ nhân viên phục vụ hoặc quản lý mới được đóng lượt phục vụ.',
       );
     }
 
@@ -1274,11 +1322,11 @@ export class ServiceFlow {
   public async getPosOverview(
     staff: StaffUserContext,
   ): Promise<PosOverviewResponse> {
-    if (staff.role !== 'SERVER') {
+    if (staff.role !== 'SERVER' && staff.role !== 'MANAGER') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên phục vụ mới được xem màn hình POS.',
+        'Chỉ nhân viên phục vụ hoặc quản lý mới được xem màn hình POS.',
       );
     }
 
@@ -1343,11 +1391,11 @@ export class ServiceFlow {
    * Pending requests in Redis NEVER appear here (TC-02, TC-19).
    */
   public async getKdsQueue(staff: StaffUserContext): Promise<KdsQueueResponse> {
-    if (staff.role !== 'BARISTA') {
+    if (staff.role !== 'BARISTA' && staff.role !== 'MANAGER') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên pha chế mới được xem hàng đợi KDS.',
+        'Chỉ nhân viên pha chế hoặc quản lý mới được xem hàng đợi KDS.',
       );
     }
 
@@ -1372,6 +1420,11 @@ export class ServiceFlow {
         }
       }
     }
+
+    const byItemCreatedAt = (a: KdsQueueItemDto, b: KdsQueueItemDto) =>
+      Date.parse(a.item.createdAt) - Date.parse(b.item.createdAt);
+    queue.sort(byItemCreatedAt);
+    ready.sort(byItemCreatedAt);
 
     return { queue, ready };
   }

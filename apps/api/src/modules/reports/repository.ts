@@ -10,6 +10,8 @@ export interface OrdersReportFilter {
   toExclusiveUtc?: Date;
   tableId?: string;
   status?: OrderStatus;
+  limit?: number;
+  offset?: number;
 }
 
 export interface RevenueInvoiceRecord {
@@ -31,6 +33,7 @@ export interface ReportsRepository {
     toExclusiveUtc: Date,
   ): Promise<RevenueOrderDto[]>;
   listOrders(filter: OrdersReportFilter): Promise<OrderReportRowDto[]>;
+  countOrders(filter: OrdersReportFilter): Promise<number>;
   listInvoicesPaidInRange(
     fromUtc: Date,
     toExclusiveUtc: Date,
@@ -84,31 +87,44 @@ export class InMemoryReportsRepository implements ReportsRepository {
     this.invoices = (seed.invoices ?? []).map((i) => structuredClone(i));
   }
 
+  private filterOrders(filter: OrdersReportFilter): OrderReportRowDto[] {
+    return this.orders.filter((order) => {
+      if (filter.tableId && order.tableId !== filter.tableId) {
+        return false;
+      }
+      if (filter.status && order.status !== filter.status) {
+        return false;
+      }
+      const createdMs = Date.parse(order.createdAt);
+      if (filter.fromUtc && createdMs < filter.fromUtc.getTime()) {
+        return false;
+      }
+      if (
+        filter.toExclusiveUtc &&
+        createdMs >= filter.toExclusiveUtc.getTime()
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  public async countOrders(filter: OrdersReportFilter): Promise<number> {
+    return this.filterOrders(filter).length;
+  }
+
   public async listOrders(
     filter: OrdersReportFilter,
   ): Promise<OrderReportRowDto[]> {
-    return this.orders
-      .filter((order) => {
-        if (filter.tableId && order.tableId !== filter.tableId) {
-          return false;
-        }
-        if (filter.status && order.status !== filter.status) {
-          return false;
-        }
-        const createdMs = Date.parse(order.createdAt);
-        if (filter.fromUtc && createdMs < filter.fromUtc.getTime()) {
-          return false;
-        }
-        if (
-          filter.toExclusiveUtc &&
-          createdMs >= filter.toExclusiveUtc.getTime()
-        ) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((order) => structuredClone(order));
+    const sorted = this.filterOrders(filter).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+    const offset = filter.offset ?? 0;
+    const sliced =
+      filter.limit !== undefined
+        ? sorted.slice(offset, offset + filter.limit)
+        : sorted.slice(offset);
+    return sliced.map((order) => structuredClone(order));
   }
 
   public async listInvoicesPaidInRange(

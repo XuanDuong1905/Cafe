@@ -28,7 +28,7 @@ test('public menu uses real categories and search; ordering requires a table QR'
   await expect(
     page.getByText('Quét mã QR tại bàn', { exact: false }),
   ).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Tìm món uống' }).fill('Bạc xỉu');
+  await page.getByRole('searchbox', { name: 'Tìm món uống' }).fill('Caffè Latte');
   await expect(page.locator('.menu-card')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Gửi yêu cầu' })).toHaveCount(
     0,
@@ -52,7 +52,7 @@ test('table selection resolves a real table and still requires staff approval', 
     .getByRole('combobox', { name: 'Chọn bàn', exact: true })
     .selectOption('QR-B01');
   await expect(page).toHaveURL(/qr=QR-B01/);
-  await page.getByRole('button', { name: 'Thêm Bạc xỉu', exact: true }).click();
+  await page.getByRole('button', { name: 'Thêm Caffè Latte', exact: true }).click();
   await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
   await expect(
     page.getByRole('heading', { name: 'Đang chờ nhân viên duyệt' }),
@@ -107,12 +107,12 @@ test('split cups retain separate notes and the cart survives a failed submission
 }) => {
   await page.goto('/menu?qr=QR-B06');
   await page
-    .getByRole('button', { name: 'Thêm Bạc xỉu', exact: true })
+    .getByRole('button', { name: 'Thêm Caffè Latte', exact: true })
     .click({ clickCount: 2 });
   const cart = page.getByRole('complementary', { name: 'Giỏ hàng' });
   await expect(cart.getByRole('heading')).toHaveText('Giỏ hàng · 2 món');
   await cart.getByRole('button', { name: 'Tách ly' }).click();
-  const notes = cart.getByRole('textbox', { name: 'Ghi chú cho Bạc xỉu' });
+  const notes = cart.getByRole('textbox', { name: 'Ghi chú cho Caffè Latte' });
   await expect(notes).toHaveCount(2);
   await notes.nth(0).fill('Ít đá');
   await notes.nth(1).fill('Không đường');

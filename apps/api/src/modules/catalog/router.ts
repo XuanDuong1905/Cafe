@@ -5,10 +5,31 @@ import { z } from 'zod';
 import { requireStaffRole, type ServiceRequest } from '../service/auth.js';
 
 const text = z.string().trim().min(1).max(200);
+const SAFE_LOCAL_IMAGE = /^\/(?!\/)[^\s"'<>\\]+$/;
+const imageUrl = z
+  .union([z.string(), z.null()])
+  .optional()
+  .transform((value) => {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    const trimmed = value.trim();
+    return trimmed.length === 0 ? null : trimmed;
+  })
+  .refine((value) => {
+    if (value === undefined || value === null) return true;
+    if (value.length > 1000) return false;
+    if (SAFE_LOCAL_IMAGE.test(value)) return true;
+    try {
+      return new URL(value).protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'Ảnh món phải là đường dẫn nội bộ (/...) hoặc liên kết https:// hợp lệ.');
 const dish = z.object({
   code: text,
   name: text,
   description: z.string().max(2000).optional(),
+  imageUrl,
   priceVnd: z.number().int().min(1).max(10_000_000),
   categoryId: text,
   status: z.enum(['CON_MON', 'TAM_HET', 'NGUNG_BAN']),
@@ -104,14 +125,8 @@ export function createCatalogRouter(
       id,
       data,
       (req as ServiceRequest).staffUser!.id,
+      () => revoke(id),
     );
-    if (
-      data.isActive === false ||
-      data.role ||
-      data.password ||
-      data.resetPassword
-    )
-      revoke(id);
     res.json(result);
   });
   return router;

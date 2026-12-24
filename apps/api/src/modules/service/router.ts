@@ -5,43 +5,28 @@ import type {
   UpdateItemStatusBody,
   UpdateOrderItemBody,
 } from '@cafe/contracts';
-import {
-  Router,
-  type NextFunction,
-  type Request,
-  type Response,
-} from 'express';
+import { Router } from 'express';
+import { z } from 'zod';
 
+import { MemoryRateLimiter } from '../../lib/rate-limit.js';
 import {
   attachServiceContext,
   requireStaffRole,
   type ServiceRequest,
 } from './auth.js';
 import { ServiceError } from './errors.js';
-import { z } from 'zod';
 import type { ServiceFlow } from './service.js';
-
-function asyncHandler(
-  handler: (req: ServiceRequest, res: Response) => Promise<void>,
-): (req: Request, res: Response, next: NextFunction) => void {
-  return (req, res, next) => {
-    handler(req as ServiceRequest, res).catch((error: unknown) => {
-      if (error instanceof ServiceError) {
-        res.status(error.statusCode).json(error.toApiError());
-        return;
-      }
-      next(error);
-    });
-  };
-}
 
 export function createServiceRouter(
   service: ServiceFlow,
   shiftSummary?: (
     staff: NonNullable<ServiceRequest['staffUser']>,
   ) => Promise<{ shiftPaidVnd: number; shiftStartedAt?: string }>,
+  options: { orderRateLimitPerMinute?: number } = {},
 ): Router {
   const router = Router();
+  const orderLimiter = new MemoryRateLimiter(10_000);
+  const orderLimit = options.orderRateLimitPerMinute ?? 30;
   router.use(attachServiceContext());
   router.use((req, _res, next) => {
     if (
@@ -72,216 +57,223 @@ export function createServiceRouter(
     )
     .min(1)
     .max(100);
-  router.get(
-    '/order-requests/:id',
-    asyncHandler(async (req, res) => {
-      res.json(
-        await service.getRequestStatus(String(req.params.id), req.pendingToken),
-      );
-    }),
-  );
+  router.get('/order-requests/:id', async (req, res) => {
+    const sReq = req as ServiceRequest;
+    res.json(
+      await service.getRequestStatus(
+        String(req.params.id ?? '').trim(),
+        sReq.pendingToken,
+      ),
+    );
+  });
 
   // CN-01, CN-12: Access table & active session info via static QR code
-  router.get(
-    '/tables/:qrCode/access',
-    asyncHandler(async (req, res) => {
-      const result = await service.accessTableByQr(
-        String(req.params.qrCode ?? ''),
-        req.sessionToken,
-      );
-      res.json(result);
-    }),
-  );
+  router.get('/tables/:qrCode/access', async (req, res) => {
+    const sReq = req as ServiceRequest;
+    const result = await service.accessTableByQr(
+      String(req.params.qrCode ?? ''),
+      sReq.sessionToken,
+    );
+    res.json(result);
+  });
 
   // CN-02: Submit initial order request (Redis PENDING) or direct add-on if active session token is valid
-  router.post(
-    '/orders',
-    asyncHandler(async (req, res) => {
-      const body = z
-        .object({
-          qrCode: z.string().min(1).max(200).optional(),
-          tableId: z.string().min(1).max(200).optional(),
-          items,
-        })
-        .parse(req.body);
-      const result = await service.createOrder(body as CreateOrderRequestBody, {
-        sessionToken: req.sessionToken,
-        idempotencyKey: req.idempotencyKey,
+  router.post('/orders', async (req, res) => {
+    const sReq = req as ServiceRequest;
+    const ip = req.ip || 'unknown';
+    if (!orderLimiter.consume(`orders:${ip}`, orderLimit, 60_000)) {
+      res.status(429).json({
+        code: 'RATE_LIMITED',
+        message: 'Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau ít phút.',
       });
-      res.status(result.statusCode).json(result.payload);
-    }),
-  );
+      return;
+    }
+    const body = z
+      .object({
+        qrCode: z.string().trim().min(1).max(200).optional(),
+        tableId: z.string().trim().min(1).max(200).optional(),
+        items,
+      })
+      .parse(req.body);
+    const result = await service.createOrder(body as CreateOrderRequestBody, {
+      sessionToken: sReq.sessionToken,
+      idempotencyKey: sReq.idempotencyKey,
+    });
+    res.status(result.statusCode).json(result.payload);
+  });
 
   // CN-04: Reload current order state (e.g. on reconnect)
-  router.get(
-    '/orders/:orderId',
-    asyncHandler(async (req, res) => {
-      const order = await service.getOrder(String(req.params.orderId ?? ''), {
-        sessionToken: req.sessionToken,
-        staff: req.staffUser,
-      });
-      res.json(order);
-    }),
-  );
+  router.get('/orders/:orderId', async (req, res) => {
+    const sReq = req as ServiceRequest;
+    const order = await service.getOrder(
+      String(req.params.orderId ?? '').trim(),
+      {
+        sessionToken: sReq.sessionToken,
+        staff: sReq.staffUser,
+      },
+    );
+    res.json(order);
+  });
 
   // QD-07: Cancel a temporary PENDING request before approval
-  router.post(
-    '/orders/:orderId/cancel',
-    asyncHandler(async (req, res) => {
-      const result = await service.cancelPendingRequest(
-        String(req.params.orderId ?? ''),
-        {
-          pendingToken: req.pendingToken,
-          staff: req.staffUser,
-        },
-      );
-      res.json(result);
-    }),
-  );
+  router.post('/orders/:orderId/cancel', async (req, res) => {
+    const sReq = req as ServiceRequest;
+    const result = await service.cancelPendingRequest(
+      String(req.params.orderId ?? '').trim(),
+      {
+        pendingToken: sReq.pendingToken,
+        staff: sReq.staffUser,
+      },
+    );
+    res.json(result);
+  });
 
   // CN-02, CN-12: Server approves PENDING request -> PostgreSQL transaction -> KDS
   router.post(
     '/orders/:orderId/approve',
     requireStaffRole('SERVER'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
       const result = await service.approvePendingRequest(
-        String(req.params.orderId ?? ''),
-        req.staffUser!,
-        req.idempotencyKey,
+        String(req.params.orderId ?? '').trim(),
+        sReq.staffUser!,
+        sReq.idempotencyKey,
       );
       res.json(result);
-    }),
+    },
   );
 
   // CN-03: Add more items to an existing OPEN order
-  router.post(
-    '/orders/:orderId/items',
-    asyncHandler(async (req, res) => {
-      const order = await service.addItemsToOrder(
-        String(req.params.orderId ?? ''),
-        z.object({ items }).parse(req.body) as AddOrderItemsBody,
-        {
-          sessionToken: req.sessionToken,
-          idempotencyKey: req.idempotencyKey,
-        },
-      );
-      res.status(201).json(order);
-    }),
-  );
+  router.post('/orders/:orderId/items', async (req, res) => {
+    const sReq = req as ServiceRequest;
+    const order = await service.addItemsToOrder(
+      String(req.params.orderId ?? '').trim(),
+      z.object({ items }).parse(req.body) as AddOrderItemsBody,
+      {
+        sessionToken: sReq.sessionToken,
+        idempotencyKey: sReq.idempotencyKey,
+      },
+    );
+    res.status(201).json(order);
+  });
 
   // CN-05: Edit quantity/note or cancel an order item (QD-07, QD-08)
-  router.patch(
-    '/orders/:orderId/items/:itemId',
-    asyncHandler(async (req, res) => {
-      const result = await service.updateOrderItem(
-        String(req.params.orderId ?? ''),
-        String(req.params.itemId ?? ''),
-        z
-          .object({
-            quantity: z.number().int().min(1).max(100).optional(),
-            note: z.string().max(1000).optional(),
-            cancel: z.boolean().optional(),
-            reason: z.string().max(1000).optional(),
-          })
-          .strict()
-          .refine(
-            (body) =>
-              body.cancel !== true ||
-              (body.quantity === undefined && body.note === undefined),
-            { message: 'Yêu cầu hủy món không được kèm số lượng hoặc ghi chú.' },
-          )
-          .parse(req.body) as UpdateOrderItemBody,
-        {
-          sessionToken: req.sessionToken,
-          staff: req.staffUser,
-        },
-      );
-      res.json(result);
-    }),
-  );
+  router.patch('/orders/:orderId/items/:itemId', async (req, res) => {
+    const sReq = req as ServiceRequest;
+    const result = await service.updateOrderItem(
+      String(req.params.orderId ?? '').trim(),
+      String(req.params.itemId ?? '').trim(),
+      z
+        .object({
+          quantity: z.number().int().min(1).max(100).optional(),
+          note: z.string().max(1000).optional(),
+          cancel: z.boolean().optional(),
+          reason: z.string().max(1000).optional(),
+        })
+        .strict()
+        .refine(
+          (body) =>
+            body.cancel !== true ||
+            (body.quantity === undefined && body.note === undefined),
+          { message: 'Yêu cầu hủy món không được kèm số lượng hoặc ghi chú.' },
+        )
+        .parse(req.body) as UpdateOrderItemBody,
+      {
+        sessionToken: sReq.sessionToken,
+        staff: sReq.staffUser,
+      },
+    );
+    res.json(result);
+  });
 
   // CN-06: Barista updates KDS item progress (CONFIRMED -> PREPARING -> READY)
   router.patch(
     '/order-items/:itemId/status',
     requireStaffRole('BARISTA'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
       const body: UpdateItemStatusBody = z
         .object({ status: z.enum(['PREPARING', 'READY']) })
         .parse(req.body);
       const result = await service.updateItemKdsStatus(
-        String(req.params.itemId ?? ''),
+        String(req.params.itemId ?? '').trim(),
         body.status,
-        req.staffUser!,
+        sReq.staffUser!,
       );
       res.json(result);
-    }),
+    },
   );
 
   // CN-07: Barista reports item unavailable with mandatory reason
   router.post(
     '/order-items/:itemId/unavailable',
     requireStaffRole('BARISTA'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
       const body: MarkItemUnavailableBody = z
         .object({ reason: z.string().trim().min(1).max(1000) })
         .strict()
         .parse(req.body);
       const result = await service.markItemUnavailable(
-        String(req.params.itemId ?? ''),
+        String(req.params.itemId ?? '').trim(),
         body.reason,
-        req.staffUser!,
+        sReq.staffUser!,
       );
       res.json(result);
-    }),
+    },
   );
 
   // CN-08: Server confirms READY -> SERVED
   router.post(
     '/order-items/:itemId/served',
     requireStaffRole('SERVER'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
       const result = await service.markItemServed(
-        String(req.params.itemId ?? ''),
-        req.staffUser!,
+        String(req.params.itemId ?? '').trim(),
+        sReq.staffUser!,
       );
       res.json(result);
-    }),
+    },
   );
 
   // CN-12, QD-10: Close empty or all-cancelled session without billing
   router.post(
     '/sessions/:sessionId/close-empty',
     requireStaffRole('SERVER'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
       z.object({}).strict().parse(req.body);
       const result = await service.closeEmptySession(
-        String(req.params.sessionId ?? ''),
-        req.staffUser!,
+        String(req.params.sessionId ?? '').trim(),
+        sReq.staffUser!,
       );
       res.json(result);
-    }),
+    },
   );
 
   // POS & KDS overview endpoints for initial load and reconnect sync
   router.get(
     '/service/pos/overview',
     requireStaffRole('SERVER'),
-    asyncHandler(async (req, res) => {
-      const result = await service.getPosOverview(req.staffUser!);
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
+      const result = await service.getPosOverview(sReq.staffUser!);
       res.json({
         ...result,
-        ...(shiftSummary ? await shiftSummary(req.staffUser!) : {}),
+        ...(shiftSummary ? await shiftSummary(sReq.staffUser!) : {}),
       });
-    }),
+    },
   );
 
   router.get(
     '/service/kds/queue',
     requireStaffRole('BARISTA'),
-    asyncHandler(async (req, res) => {
-      const result = await service.getKdsQueue(req.staffUser!);
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
+      const result = await service.getKdsQueue(sReq.staffUser!);
       res.json(result);
-    }),
+    },
   );
 
   return router;

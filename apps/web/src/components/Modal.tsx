@@ -3,27 +3,47 @@ import { useEffect, useRef, type ReactNode } from 'react';
 export function Modal({
   titleId,
   onClose,
+  className,
+  surfaceClassName,
   children,
 }: {
   titleId: string;
   onClose: () => void;
+  className?: string;
+  surfaceClassName?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
+  const pointerDownOnBackdrop = useRef(false);
+
   useEffect(() => {
     const dialog = ref.current!;
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     return () => {
-      dialog.close();
+      if (dialog.open) dialog.close();
       previousFocus.current?.focus();
     };
   }, []);
+
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      className="panel editor-dialog native-dialog"
+      className={
+        className
+          ? `native-dialog ${className}`
+          : 'panel editor-dialog native-dialog'
+      }
+      onPointerDown={(event) => {
+        pointerDownOnBackdrop.current = event.target === ref.current;
+      }}
+      onClick={(event) => {
+        if (pointerDownOnBackdrop.current && event.target === ref.current) {
+          onClose();
+        }
+        pointerDownOnBackdrop.current = false;
+      }}
       onKeyDown={(event) => {
         if (event.key !== 'Tab') return;
         const elements = Array.from(
@@ -49,7 +69,7 @@ export function Modal({
         onClose();
       }}
     >
-      {children}
+      <div className={surfaceClassName ?? 'modal-surface'}>{children}</div>
     </dialog>
   );
 }

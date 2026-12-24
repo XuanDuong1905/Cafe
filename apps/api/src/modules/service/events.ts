@@ -8,6 +8,7 @@ import type {
 
 export interface ServiceEventPublisher {
   emitOrderPending(request: PendingOrderRequestDto): void;
+  emitPendingCancelled?(request: PendingOrderRequestDto): void;
   emitOrderConfirmed(payload: {
     session: ServiceSessionDto;
     order: OrderDto;
@@ -26,6 +27,7 @@ export interface ServiceEventPublisher {
 
 export const NOOP_SERVICE_EVENT_PUBLISHER: ServiceEventPublisher = {
   emitOrderPending: () => undefined,
+  emitPendingCancelled: () => undefined,
   emitOrderConfirmed: () => undefined,
   emitOrderUpdated: () => undefined,
   emitItemUpdated: () => undefined,

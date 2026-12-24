@@ -1,5 +1,5 @@
 import type { CreateInvoiceBody } from '@cafe/contracts';
-import { Router, type NextFunction, type Response } from 'express';
+import { Router } from 'express';
 import { z } from 'zod';
 
 import {
@@ -11,6 +11,20 @@ import {
 import type { BillingService } from './service.js';
 
 const invoiceResourceId = z.string().trim().min(1).max(200);
+const createInvoiceBody = z.object({
+  orderId: invoiceResourceId,
+  paymentMethod: z.enum(['CASH', 'BANK_TRANSFER']),
+  allocations: z
+    .array(
+      z.object({
+        orderItemId: invoiceResourceId,
+        quantity: z.number().int().min(1).max(100),
+      }),
+    )
+    .min(1)
+    .max(200)
+    .optional(),
+});
 const checkoutBody = z
   .object({
     allocations: z
@@ -28,18 +42,6 @@ const checkoutBody = z
   })
   .strict();
 
-function asyncHandler(
-  handler: (request: ServiceRequest, response: Response) => Promise<void>,
-) {
-  return (
-    request: ServiceRequest,
-    response: Response,
-    next: NextFunction,
-  ): void => {
-    void handler(request, response).catch(next);
-  };
-}
-
 export function createBillingRouter(billingService: BillingService): Router {
   const router = Router();
   router.use(attachServiceContext());
@@ -47,35 +49,39 @@ export function createBillingRouter(billingService: BillingService): Router {
   router.post(
     '/invoices',
     requireStaffRole('SERVER'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
+      const body = createInvoiceBody.parse(req.body) as CreateInvoiceBody;
       const result = await billingService.replayInvoice(
-        req.body as CreateInvoiceBody,
-        req.staffUser!,
-        req.idempotencyKey,
+        body,
+        sReq.staffUser!,
+        sReq.idempotencyKey,
       );
       res.status(201).json(result);
-    }),
+    },
   );
 
   router.post(
     '/orders/:orderId/invoices',
     requireStaffRole('SERVER'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
       const { allocations } = checkoutBody.parse(req.body);
       const result = await billingService.checkoutOrder(
         invoiceResourceId.parse(req.params.orderId),
-        req.staffUser!,
-        req.idempotencyKey,
+        sReq.staffUser!,
+        sReq.idempotencyKey,
         allocations,
       );
       res.status(201).json(result);
-    }),
+    },
   );
 
   router.post(
     '/invoices/:invoiceId/confirm',
     requireStaffRole('SERVER'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
       const { paymentMethod } = z
         .object({ paymentMethod: z.enum(['CASH', 'BANK_TRANSFER']) })
         .strict()
@@ -84,17 +90,18 @@ export function createBillingRouter(billingService: BillingService): Router {
         await billingService.confirmCheckout(
           invoiceResourceId.parse(req.params.invoiceId),
           paymentMethod,
-          req.staffUser!,
-          req.idempotencyKey,
+          sReq.staffUser!,
+          sReq.idempotencyKey,
         ),
       );
-    }),
+    },
   );
 
   router.post(
     '/invoices/:invoiceId/cancel',
     requireStaffRole('SERVER'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
+      const sReq = req as ServiceRequest;
       const { reason } = z
         .object({ reason: z.string().trim().min(1).max(1000) })
         .strict()
@@ -103,22 +110,22 @@ export function createBillingRouter(billingService: BillingService): Router {
         await billingService.cancelCheckout(
           invoiceResourceId.parse(req.params.invoiceId),
           reason,
-          req.staffUser!,
-          req.idempotencyKey,
+          sReq.staffUser!,
+          sReq.idempotencyKey,
         ),
       );
-    }),
+    },
   );
 
   router.get(
     '/orders/:orderId/invoices',
     requireStaffRole('SERVER', 'MANAGER'),
-    asyncHandler(async (req, res) => {
+    async (req, res) => {
       const result = await billingService.listOrderInvoices(
-        String(req.params.orderId ?? ''),
+        String(req.params.orderId ?? '').trim(),
       );
       res.json(result);
-    }),
+    },
   );
 
   return router;

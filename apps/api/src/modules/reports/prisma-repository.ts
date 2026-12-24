@@ -4,7 +4,7 @@ import type {
   RevenueOrderDto,
 } from '@cafe/contracts';
 import { mapOrder, mapInvoice } from '../billing/prisma-repository.js';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   computeOrderTotals,
   isIncludedInOrderTotal,
@@ -62,21 +62,32 @@ export class PrismaReportsRepository implements ReportsRepository {
     const paidAt = { gte: fromUtc, lt: toExclusiveUtc };
     const rows = await this.prisma.order.findMany({
       where: { invoices: { some: { paidAt } } },
-      include: {
-        items: true,
+      select: {
+        id: true,
+        tableCode: true,
+        status: true,
+        createdAt: true,
+        items: {
+          select: {
+            quantity: true,
+            paidQuantity: true,
+            unitPriceVnd: true,
+            status: true,
+          },
+        },
         invoices: { where: { paidAt }, select: { totalVnd: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
     return rows.map((row) => {
-      const order = mapOrder(row);
+      const totals = computeOrderTotals(row.items);
       return {
         id: row.id,
         tableCode: row.tableCode,
         status: row.status,
         createdAt: row.createdAt.toISOString(),
-        totalVnd: order.totalVnd,
-        paidVnd: order.paidVnd,
+        totalVnd: totals.totalVnd,
+        paidVnd: totals.paidVnd,
         collectedVndInPeriod: row.invoices.reduce(
           (sum, invoice) => sum + invoice.totalVnd,
           0,
@@ -86,23 +97,33 @@ export class PrismaReportsRepository implements ReportsRepository {
     });
   }
 
+  private buildOrdersWhere(filter: OrdersReportFilter): Prisma.OrderWhereInput {
+    return {
+      ...(filter.tableId ? { tableId: filter.tableId } : {}),
+      ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.fromUtc || filter.toExclusiveUtc
+        ? {
+            createdAt: {
+              ...(filter.fromUtc ? { gte: filter.fromUtc } : {}),
+              ...(filter.toExclusiveUtc ? { lt: filter.toExclusiveUtc } : {}),
+            },
+          }
+        : {}),
+    };
+  }
+
+  public async countOrders(filter: OrdersReportFilter): Promise<number> {
+    return this.prisma.order.count({ where: this.buildOrdersWhere(filter) });
+  }
+
   public async listOrders(
     filter: OrdersReportFilter,
   ): Promise<OrderReportRowDto[]> {
     const rows = await this.prisma.order.findMany({
-      where: {
-        ...(filter.tableId ? { tableId: filter.tableId } : {}),
-        ...(filter.status ? { status: filter.status } : {}),
-        ...(filter.fromUtc || filter.toExclusiveUtc
-          ? {
-              createdAt: {
-                ...(filter.fromUtc ? { gte: filter.fromUtc } : {}),
-                ...(filter.toExclusiveUtc ? { lt: filter.toExclusiveUtc } : {}),
-              },
-            }
-          : {}),
-      },
+      where: this.buildOrdersWhere(filter),
       orderBy: { createdAt: 'desc' },
+      ...(filter.limit !== undefined ? { take: filter.limit } : {}),
+      ...(filter.offset !== undefined ? { skip: filter.offset } : {}),
       include: {
         items: {
           select: {
