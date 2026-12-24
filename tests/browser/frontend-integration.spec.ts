@@ -186,6 +186,28 @@ test('new login authenticates with the API and workspaces fit supported screen w
       ['manager', 'Manager@123', '/admin', 'Quản lý quán'],
     ]) {
       await page.goto('/login');
+      if (username === 'server') {
+        await page
+          .getByRole('button', { name: 'Đăng nhập', exact: true })
+          .click();
+        await expect(
+          page.getByLabel('Tên đăng nhập', { exact: true }),
+        ).toHaveAttribute('aria-invalid', 'true');
+        await expect(
+          page.getByText('Vui lòng nhập tên đăng nhập.'),
+        ).toBeVisible();
+        await page
+          .getByRole('button', { name: 'Quên mật khẩu?', exact: true })
+          .click();
+        const forgotDialog = page.getByRole('dialog');
+        await expect(
+          forgotDialog.getByRole('heading', { name: 'Quên mật khẩu?' }),
+        ).toBeVisible();
+        await forgotDialog
+          .getByRole('button', { name: 'Đã hiểu', exact: true })
+          .click();
+        await expect(forgotDialog).toHaveCount(0);
+      }
       await page.getByLabel('Tên đăng nhập', { exact: true }).fill(username);
       await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
       if (username === 'server') {

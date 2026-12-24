@@ -69,7 +69,7 @@ export function requireStaffRole(...allowedRoles: StaffRole[]) {
       return;
     }
 
-    if (staff.role !== 'MANAGER' && !allowedRoles.includes(staff.role)) {
+    if (!allowedRoles.includes(staff.role)) {
       const err = new ServiceError(
         403,
         'FORBIDDEN',

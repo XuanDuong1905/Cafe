@@ -2,11 +2,7 @@ import type { ItemStatus, PaymentMethod, StaffRole } from '@cafe/contracts';
 
 export type StatusTone = 'green' | 'amber' | 'blue' | 'red' | 'muted';
 
-export function formatOrderCode(id?: string): string {
-  if (!id) return '';
-  if (id.length <= 12) return id;
-  return `#${id.slice(-6).toUpperCase()}`;
-}
+export { formatOrderCode } from '@cafe/contracts';
 
 export function formatRole(role?: StaffRole | string): string {
   switch (role) {

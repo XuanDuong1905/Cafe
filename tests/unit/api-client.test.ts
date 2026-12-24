@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
-import { apiRequest } from '../../apps/web/src/lib/api.ts';
+import { apiRequest, getStaff, syncStaff } from '../../apps/web/src/lib/api.ts';
 
 const entries = new Map<string, string>();
 const storage = {
@@ -174,4 +174,64 @@ test('staff sessions survive transport and server failures, but are cleared by 4
   await assert.rejects(() => apiRequest('/api/auth/me'));
   assert.equal(storage.getItem('cafe:staff-token'), null);
   assert.equal(storage.getItem('cafe:staff'), null);
+  assert.equal(storage.getItem('cafe:staff-expired'), 'true');
+});
+
+test('F06: a delayed 401 and profile response cannot change a newer login', async () => {
+  storage.setItem('cafe:staff-token', 'old-token');
+  storage.setItem('cafe:staff', '{"id":"old-staff"}');
+  let respond!: (response: Response) => void;
+  mock.method(globalThis, 'fetch', async () => new Promise<Response>((resolve) => { respond = resolve; }));
+  const request = apiRequest('/api/auth/me');
+  storage.setItem('cafe:staff-token', 'new-token');
+  storage.setItem('cafe:staff', '{"id":"new-staff"}');
+  respond(Response.json({ code: 'UNAUTHORIZED', message: 'Expired' }, { status: 401 }));
+  await assert.rejects(request);
+  assert.equal(storage.getItem('cafe:staff-token'), 'new-token');
+  syncStaff({ id: 'old-staff', username: 'old', role: 'MANAGER', fullName: 'Old Staff' }, 'old-token');
+  assert.equal(getStaff()?.id, 'new-staff');
+  assert.equal(storage.getItem('cafe:staff-expired'), null);
+});
+
+test('F06: login errors and unrelated URLs cannot receive or clear an existing staff token', async () => {
+  storage.setItem('cafe:staff-token', 'current-token');
+  storage.setItem('cafe:staff', '{"id":"current-staff"}');
+  let calls = 0;
+  mock.method(globalThis, 'fetch', async (_url, init) => {
+    calls++;
+    assert.equal(new Headers(init?.headers).get('Authorization'), null);
+    return Response.json({ code: 'UNAUTHORIZED', message: 'Wrong password' }, { status: 401 });
+  });
+  await assert.rejects(apiRequest('/api/auth/login', { method: 'POST', body: '{}' }));
+  assert.equal(storage.getItem('cafe:staff-token'), 'current-token');
+  assert.equal(storage.getItem('cafe:staff-expired'), null);
+  await assert.rejects(apiRequest('https://example.invalid/api/auth/me'));
+  await assert.rejects(apiRequest('/api/../unrelated'));
+  assert.equal(calls, 1);
+  storage.removeItem('cafe:staff-token');
+  assert.equal(getStaff(), null);
+});
+
+test('F06: payment retry keys survive an expired session for the same cashier', async () => {
+  storage.setItem('cafe:staff-token', 'old-token');
+  storage.setItem('cafe:staff', '{"id":"staff-1"}');
+  const keys: string[] = [];
+  let attempt = 0;
+  mock.method(globalThis, 'fetch', async (_url, init) => {
+    keys.push(new Headers(init?.headers).get('Idempotency-Key')!);
+    if (++attempt === 1) throw new TypeError('Network error');
+    if (attempt === 2) return Response.json({ code: 'UNAUTHORIZED', message: 'Expired' }, { status: 401 });
+    return Response.json({ ok: true });
+  });
+  const send = () => apiRequest('/api/invoices', {
+    method: 'POST', body: '{"orderId":"test-order","paymentMethod":"CASH"}',
+  });
+  await assert.rejects(send);
+  await assert.rejects(send);
+  storage.setItem('cafe:staff-token', 'new-token');
+  storage.setItem('cafe:staff', '{"id":"staff-1"}');
+  await send();
+  assert.ok(keys[0]);
+  assert.equal(keys[1], keys[0]);
+  assert.equal(keys[2], keys[0]);
 });

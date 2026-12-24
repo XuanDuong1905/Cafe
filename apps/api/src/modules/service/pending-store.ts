@@ -19,6 +19,7 @@ export const REDIS_KEYS = {
 export interface StoredPendingRequest {
   request: PendingOrderRequestDto;
   pendingToken: string;
+  decidedBy?: { type: 'STAFF' | 'CUSTOMER'; id: string };
 }
 
 export interface StoredIdempotencyRecord {
@@ -36,6 +37,10 @@ export interface PendingRequestStore {
   getPendingRequest(requestId: string): Promise<StoredPendingRequest | null>;
   listPendingRequests(tableId?: string): Promise<StoredPendingRequest[]>;
   deletePendingRequest(requestId: string, tableId: string): Promise<void>;
+  finalizePendingRequest(
+    record: StoredPendingRequest,
+    ttlSeconds: number,
+  ): Promise<boolean>;
 
   acquireLock(key: string, ttlMs: number): Promise<string | null>;
   releaseLock(key: string, token: string): Promise<void>;
@@ -58,6 +63,21 @@ if redis.call("get", KEYS[1]) == ARGV[1] then
 else
   return 0
 end
+`;
+
+const FINALIZE_PENDING_LUA = `
+local raw = redis.call('GET', KEYS[1])
+if not raw or cjson.decode(raw).request.status ~= 'PENDING' then return 0 end
+for i = 2, 3 do
+  local kind = redis.call('TYPE', KEYS[i]).ok
+  if kind ~= 'none' and kind ~= 'set' then
+    return redis.error_reply('WRONGTYPE pending index must be a set')
+  end
+end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+redis.call('SREM', KEYS[2], ARGV[3])
+redis.call('SREM', KEYS[3], ARGV[3])
+return 1
 `;
 
 // Check types before writing: a Redis script is atomic, but does not roll back commands
@@ -143,7 +163,6 @@ export class RedisPendingStore implements PendingRequestStore {
 
     const parsed = JSON.parse(raw) as StoredPendingRequest;
     if (Date.parse(parsed.request.expiresAt) <= Date.now()) {
-      await this.deletePendingRequest(requestId, parsed.request.tableId);
       return null;
     }
 
@@ -183,7 +202,7 @@ export class RedisPendingStore implements PendingRequestStore {
         expiredRecords.push(parsed);
         continue;
       }
-      results.push(parsed);
+      if (parsed.request.status === 'PENDING') results.push(parsed);
     }
 
     if (expiredRecords.length > 0 || staleIds.length > 0) {
@@ -192,7 +211,6 @@ export class RedisPendingStore implements PendingRequestStore {
         tx.srem(indexKey, ...staleIds);
       }
       for (const expired of expiredRecords) {
-        tx.del(REDIS_KEYS.pendingRequest(expired.request.id));
         tx.srem(
           REDIS_KEYS.pendingTableIndex(expired.request.tableId),
           expired.request.id,
@@ -220,6 +238,24 @@ export class RedisPendingStore implements PendingRequestStore {
     if (!results)
       throw new Error('Pending request deletion transaction was aborted');
     for (const [error] of results) if (error) throw error;
+  }
+
+  public async finalizePendingRequest(
+    record: StoredPendingRequest,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    const { id, tableId } = record.request;
+    const result = await this.redis.eval(
+      FINALIZE_PENDING_LUA,
+      3,
+      REDIS_KEYS.pendingRequest(id),
+      REDIS_KEYS.pendingTableIndex(tableId),
+      REDIS_KEYS.pendingAllIndex(),
+      JSON.stringify(record),
+      ttlSeconds,
+      id,
+    );
+    return result === 1;
   }
 
   public async acquireLock(key: string, ttlMs: number): Promise<string | null> {
@@ -357,7 +393,10 @@ export class InMemoryPendingStore implements PendingRequestStore {
     const results: StoredPendingRequest[] = [];
     for (const [id] of this.pending) {
       const record = await this.getPendingRequest(id);
-      if (record && (!tableId || record.request.tableId === tableId)) {
+      if (
+        record?.request.status === 'PENDING' &&
+        (!tableId || record.request.tableId === tableId)
+      ) {
         results.push(record);
       }
     }
@@ -373,6 +412,24 @@ export class InMemoryPendingStore implements PendingRequestStore {
     _tableId: string,
   ): Promise<void> {
     this.pending.delete(requestId);
+  }
+
+  public async finalizePendingRequest(
+    record: StoredPendingRequest,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    const existing = this.pending.get(record.request.id);
+    if (
+      !existing || existing.value.request.status !== 'PENDING' ||
+      existing.expiresAtMs <= this.now() ||
+      Date.parse(existing.value.request.expiresAt) <= this.now()
+    )
+      return false;
+    this.pending.set(record.request.id, {
+      value: structuredClone(record),
+      expiresAtMs: this.now() + ttlSeconds * 1000,
+    });
+    return true;
   }
 
   public async acquireLock(key: string, ttlMs: number): Promise<string | null> {

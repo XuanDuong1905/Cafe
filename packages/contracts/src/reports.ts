@@ -8,12 +8,19 @@ import type {
 } from './index.js';
 
 export interface OrdersReportQuery {
+  orderId?: string;
   from?: string;
   to?: string;
   tableId?: string;
   status?: OrderStatus;
   limit?: number;
   offset?: number;
+}
+
+export function formatOrderCode(id?: string): string {
+  if (!id) return '';
+  if (id.length <= 12) return id;
+  return `#${id.slice(-6).toUpperCase()}`;
 }
 
 export interface OrderReportRowDto {

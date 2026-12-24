@@ -2,6 +2,7 @@ import type { OrderStatus } from '@cafe/contracts';
 import { Router } from 'express';
 
 import { attachServiceContext, requireStaffRole } from '../service/auth.js';
+import { ServiceError } from '../service/errors.js';
 
 import type { ReportsService } from './service.js';
 
@@ -36,7 +37,11 @@ export function createReportsRouter(reportsService: ReportsService): Router {
     '/reports/orders',
     requireStaffRole('MANAGER'),
     async (req, res) => {
+      const orderId = req.query.orderId;
+      if (orderId !== undefined && typeof orderId !== 'string')
+        throw new ServiceError(400, 'VALIDATION_ERROR', 'Chỉ nhập một mã đơn hàng.');
       const result = await reportsService.getOrdersReport({
+        orderId,
         from: readQueryString(req.query.from),
         to: readQueryString(req.query.to),
         tableId: readQueryString(req.query.tableId),

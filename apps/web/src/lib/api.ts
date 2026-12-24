@@ -10,17 +10,19 @@ export class ApiFailure extends Error {
 }
 const persistentStorage = () =>
   typeof localStorage === 'undefined' ? undefined : localStorage;
+const staffStorage = () =>
+  sessionStorage.getItem('cafe:staff-token')
+    ? sessionStorage
+    : persistentStorage()?.getItem('cafe:staff-token')
+      ? persistentStorage()
+      : undefined;
 export const getToken = () =>
-  sessionStorage.getItem('cafe:staff-token') ||
-  persistentStorage()?.getItem('cafe:staff-token') ||
-  '';
+  staffStorage()?.getItem('cafe:staff-token') || '';
+export const hasExpiredSession = () =>
+  sessionStorage.getItem('cafe:staff-expired') === 'true';
 export function getStaff(): StaffDto | null {
   try {
-    return JSON.parse(
-      sessionStorage.getItem('cafe:staff') ||
-        persistentStorage()?.getItem('cafe:staff') ||
-        'null',
-    ) as StaffDto | null;
+    return JSON.parse(staffStorage()?.getItem('cafe:staff') || 'null') as StaffDto | null;
   } catch {
     return null;
   }
@@ -35,22 +37,28 @@ export function saveLogin(value: LoginResponse, keepSignedIn = false) {
     : sessionStorage;
   storage.setItem('cafe:staff-token', value.accessToken);
   storage.setItem('cafe:staff', JSON.stringify(value.user));
+  sessionStorage.removeItem('cafe:staff-expired');
   window.dispatchEvent(new Event('cafe:auth'));
 }
-export function syncStaff(user: StaffDto) {
-  if (sessionStorage.getItem('cafe:staff-token')) {
-    sessionStorage.setItem('cafe:staff', JSON.stringify(user));
-  } else if (persistentStorage()?.getItem('cafe:staff-token')) {
-    persistentStorage()?.setItem('cafe:staff', JSON.stringify(user));
-  }
+export function syncStaff(user: StaffDto, expectedToken: string) {
+  if (!expectedToken || getToken() !== expectedToken) return false;
+  staffStorage()?.setItem('cafe:staff', JSON.stringify(user));
+  return true;
 }
-export function clearLogin() {
+export function clearLogin(expectedToken = getToken(), expired = false) {
+  if (getToken() !== expectedToken) return;
   clearCredentialIntents();
   for (const storage of [sessionStorage, persistentStorage()]) {
     storage?.removeItem('cafe:staff-token');
     storage?.removeItem('cafe:staff');
   }
+  if (expired) sessionStorage.setItem('cafe:staff-expired', 'true');
+  else sessionStorage.removeItem('cafe:staff-expired');
   window.dispatchEvent(new Event('cafe:auth'));
+}
+
+export function expireLogin(token: string) {
+  if (token) clearLogin(token, true);
 }
 
 // Remove entries written by older clients that used credential request bodies as storage keys.
@@ -97,12 +105,16 @@ export async function apiRequest<T>(
   path: string,
   options: ApiOptions = {},
 ): Promise<T> {
+  const origin = 'http://cafe.local';
+  const url = new URL(path, origin);
+  if (!path.startsWith('/api/') || url.origin !== origin || !url.pathname.startsWith('/api/'))
+    throw new Error('Đường dẫn API không hợp lệ.');
   const { customer, sessionToken, pendingToken, ...init } = options;
   clearCredentialIntents();
   const headers = new Headers(init.headers);
   headers.set('Content-Type', 'application/json');
-  if (!customer && getToken())
-    headers.set('Authorization', `Bearer ${getToken()}`);
+  const token = !customer && url.pathname !== '/api/auth/login' ? getToken() : '';
+  if (token) headers.set('Authorization', `Bearer ${token}`);
   if (sessionToken) headers.set('x-session-token', sessionToken);
   if (pendingToken) headers.set('x-pending-token', pendingToken);
   const keepIntent =
@@ -129,10 +141,11 @@ export async function apiRequest<T>(
     if (
       keepIntent &&
       response.status < 500 &&
+      !(response.status === 401 && token) &&
       !(response.status === 409 && error.code === 'IDEMPOTENCY_CONFLICT')
     )
       sessionStorage.removeItem(intent);
-    if (response.status === 401 && !customer) clearLogin();
+    if (response.status === 401) expireLogin(token);
     throw new ApiFailure(response.status, error);
   }
   const result =

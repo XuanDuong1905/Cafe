@@ -398,12 +398,23 @@ describe('BillingService & Router (TV2)', () => {
       });
       assert.equal(forbidden.status, 403);
 
-      const badPayload = await fetch(`${baseUrl}/api/invoices`, {
+      const managerForbidden = await fetch(`${baseUrl}/api/invoices`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           'x-staff-role': 'MANAGER',
           'x-staff-id': 'manager-1',
+        },
+        body: JSON.stringify({ orderId: 'ord-1', paymentMethod: 'CASH' }),
+      });
+      assert.equal(managerForbidden.status, 403);
+
+      const badPayload = await fetch(`${baseUrl}/api/invoices`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-staff-role': 'SERVER',
+          'x-staff-id': serverStaff.id,
         },
         body: JSON.stringify({ orderId: 123, paymentMethod: 'CASH' }),
       });
@@ -418,8 +429,8 @@ describe('BillingService & Router (TV2)', () => {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-staff-role': 'MANAGER',
-          'x-staff-id': 'manager-1',
+          'x-staff-role': 'SERVER',
+          'x-staff-id': serverStaff.id,
           'idempotency-key': 'http-idem-1',
         },
         body: JSON.stringify({ orderId: 'ord-1', paymentMethod: 'CASH' }),

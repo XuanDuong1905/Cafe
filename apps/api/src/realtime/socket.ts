@@ -106,13 +106,13 @@ export function createSocketGateway(
               : undefined;
 
         if (payload.room === 'pos') {
-          if (staffRole !== 'SERVER' && staffRole !== 'MANAGER') {
+          if (staffRole !== 'SERVER') {
             reply({
               ok: false,
               error: {
                 code: 'FORBIDDEN',
                 message:
-                  'Chỉ nhân viên phục vụ (SERVER) hoặc quản lý (MANAGER) mới được tham gia kênh POS.',
+                  'Chỉ nhân viên phục vụ (SERVER) mới được tham gia kênh POS.',
               },
             });
             return;
@@ -124,13 +124,13 @@ export function createSocketGateway(
         }
 
         if (payload.room === 'kds') {
-          if (staffRole !== 'BARISTA' && staffRole !== 'MANAGER') {
+          if (staffRole !== 'BARISTA') {
             reply({
               ok: false,
               error: {
                 code: 'FORBIDDEN',
                 message:
-                  'Chỉ nhân viên pha chế (BARISTA) hoặc quản lý (MANAGER) mới được tham gia kênh KDS.',
+                  'Chỉ nhân viên pha chế (BARISTA) mới được tham gia kênh KDS.',
               },
             });
             return;

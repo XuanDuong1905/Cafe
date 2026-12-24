@@ -9,6 +9,7 @@ import { PrismaBillingRepository } from '../modules/billing/prisma-repository.js
 import { ServiceFlow } from '../modules/service/service.js';
 import { PrismaServiceRepository } from '../modules/service/prisma-repository.js';
 import {
+  InMemoryPendingStore,
   RedisPendingStore,
   REDIS_KEYS,
   type StoredPendingRequest,
@@ -30,6 +31,8 @@ import type {
   OrderInvoicesResponse,
   OrderItemActionResponse,
   OrdersReportResponse,
+  PendingOrderRequestDto,
+  PosOverviewResponse,
   RevenueReportResponse,
   TableDto,
   UpdateOrderItemResponse,
@@ -53,6 +56,7 @@ async function request<T>(
   method = body === undefined ? 'GET' : 'POST',
   session?: string,
   idempotencyKey?: string,
+  pendingToken?: string,
 ): Promise<T> {
   const response = await fetch(base + '/api' + path, {
     method,
@@ -60,6 +64,7 @@ async function request<T>(
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(session ? { 'x-session-token': session } : {}),
+      ...(pendingToken ? { 'x-pending-token': pendingToken } : {}),
       ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -107,6 +112,13 @@ before(async () => {
   });
 });
 after(async () => {
+  if (redis) {
+    const store = new RedisPendingStore(redis);
+    for (const pending of await store.listPendingRequests()) {
+      if (tables.includes(pending.request.tableId))
+        await store.deletePendingRequest(pending.request.id, pending.request.tableId);
+    }
+  }
   await runtime.prisma.$transaction(async (db) => {
     const ownedOrders = { tableId: { in: tables } };
     await db.invoiceAllocation.deleteMany({
@@ -239,7 +251,11 @@ test('money bounds reject pending, merged approvals, add-ons and edits with tran
   );
   const extra = await pending(row.qrCode, [item]);
   await request(`/orders/${extra.request.id}/approve`, {}, staff.token, 400);
-  await request(`/orders/${extra.request.id}/cancel`, {}, staff.token);
+  await request(
+    `/orders/${extra.request.id}/cancel`,
+    { reason: 'Tổng tiền vượt giới hạn' },
+    staff.token,
+  );
   await request(
     `/orders/${approved.order.id}/items`,
     { items: [item] },
@@ -541,6 +557,50 @@ test('PA04 TC-KH-06: the customer confirms cancellation of the reported item', a
   );
   assert.equal(cancelled.item.status, 'CANCELLED');
   assert.equal(cancelled.auditLog.actorType, 'CUSTOMER');
+});
+
+test('PA04 TC-QT-06: searches open and cancelled orders by exact ID and legacy display code', async () => {
+  const manager = await request<LoginResponse>('/auth/login', {
+    username: 'manager', password: 'Manager@123',
+  });
+  const { approved, editPath, teaLine } = await unavailableFixture({ withServedCoffee: false });
+  const orderId = approved.order.id;
+  const search = (query: Record<string, string>) => request<OrdersReportResponse>(
+    `/reports/orders?${new URLSearchParams(query)}`, undefined, manager.token,
+  );
+  const open = await search({ orderId, status: 'OPEN', tableId: approved.order.tableId });
+  assert.equal(open.totalCount, 1);
+  assert.equal(open.items[0]?.id, orderId);
+  assert.equal(open.items[0]?.totalVnd, 85000);
+  assert.deepEqual(await search({ orderId: orderId.slice(0, -1) }), { items: [], totalCount: 0 });
+  await request(`/reports/orders?orderId=${orderId}`, undefined, staff.token, 403);
+  await request(editPath, { cancel: true }, undefined, 200, 'PATCH', approved.sessionToken);
+  await request(`/sessions/${approved.session.id}/close-empty`, {}, staff.token);
+  const cancelled = await search({ orderId, status: 'CANCELLED' });
+  assert.equal(cancelled.totalCount, 1);
+  assert.equal(cancelled.items[0]?.totalVnd, 0);
+  assert.deepEqual(await search({ orderId, status: 'OPEN' }), { items: [], totalCount: 0 });
+  const details = await request<OrderDetailResponse>(`/reports/orders/${orderId}`, undefined, manager.token);
+  assert.equal(details.id, orderId);
+  assert.equal(details.lines[0]?.id, teaLine.id);
+  assert.equal(details.lines[0]?.unitPriceVnd, 85000);
+  assert.equal(details.lines[0]?.status, 'CANCELLED');
+  assert.equal(details.invoices.length, 0);
+
+  const legacyTable = await table();
+  const legacySession = await runtime.prisma.serviceSession.create({ data: {
+    tableId: legacyTable.id, openedByStaffId: staff.user.id, status: 'CLOSED',
+    closedByStaffId: staff.user.id, closedAt: new Date(), closeReason: 'EMPTY_OR_ALL_CANCELLED',
+  } });
+  const legacy = await runtime.prisma.order.create({ data: {
+    id: `legacy-${randomUUID()}`, sessionId: legacySession.id,
+    tableId: legacyTable.id, tableCode: legacyTable.code, status: 'CANCELLED',
+  } });
+  const legacyCode = `#${legacy.id.slice(-6).toUpperCase()}`;
+  const byCode = await search({ orderId: legacyCode, tableId: legacyTable.id });
+  assert.equal(byCode.totalCount, 1);
+  assert.equal(byCode.items[0]?.id, legacy.id);
+  assert.equal((await search({ orderId: legacy.id })).items[0]?.id, legacy.id);
 });
 
 test('PA04 TC-KH-06: cancellation rejects an accompanying edit', async () => {
@@ -1441,6 +1501,15 @@ test('PA04 TC-QT-02/07: posts split receipts on their Vietnam payment dates and 
     [order.id],
   );
   assert.deepEqual((await listOn(finalDay)).items, []);
+  const exact = await request<OrdersReportResponse>(
+    `/reports/orders?${new URLSearchParams({ orderId: order.id, from: orderDay, to: orderDay, status: 'PAID', tableId: order.tableId })}`,
+    undefined,
+    manager.token,
+  );
+  assert.equal(exact.totalCount, 1);
+  assert.equal(exact.items[0]?.id, order.id);
+  assert.equal(exact.items[0]?.paidVnd, 215000);
+  assert.equal(exact.items[0]?.invoiceCount, 2);
   const empty = await report('2000-01-01');
   assert.equal(empty.totalRevenueVnd, 0);
   assert.equal(empty.paymentCount, 0);
@@ -1455,6 +1524,334 @@ test('PA04 TC-QT-02/07: posts split receipts on their Vietnam payment dates and 
   assert.equal(backwards.code, 'VALIDATION_ERROR');
   context.diagnostic(
     `Order ${order.id}: ${first.invoice.id} collected 65000 on ${firstDay}; ${final.invoice.id} collected 150000 on ${finalDay}`,
+  );
+});
+
+type FinalPendingRequest = Omit<PendingOrderRequestDto, 'status'> &
+  (
+    | { status: 'REJECTED'; rejectionReason: string }
+    | { status: 'CANCELLED'; rejectionReason?: never }
+  );
+
+async function pendingDecisionFixture() {
+  const row = await table();
+  const dish = await runtime.prisma.menuItem.findUniqueOrThrow({
+    where: { code: 'CAFFE-AMERICANO' },
+  });
+  const created = await pending(row.qrCode, [
+    { menuItemId: dish.id, quantity: 1 },
+  ]);
+  return { row, dish, created };
+}
+
+function readPendingOrder<T>(id: string, token: string, status = 200) {
+  return request<T>(
+    `/order-requests/${id}`,
+    undefined,
+    undefined,
+    status,
+    'GET',
+    undefined,
+    undefined,
+    token,
+  );
+}
+
+test('PA04 TC-TT-05: rejecting a pending request requires a valid reason from the server role', async () => {
+  const { created } = await pendingDecisionFixture();
+  const { id } = created.request;
+  const path = `/orders/${id}/cancel`;
+  await request(path, { reason: 'Khách đổi ý' }, barista.token, 403);
+  for (const body of [
+    {},
+    { reason: '   ' },
+    { reason: 'a'.repeat(1001) },
+    { reason: 123 },
+    { reason: 'Khách đổi ý', extra: true },
+  ]) {
+    const invalid = await request<ApiError>(path, body, staff.token, 400);
+    assert.equal(invalid.code, 'VALIDATION_ERROR');
+    const unchanged = await readPendingOrder<{
+      mode: string;
+      request: PendingOrderRequestDto;
+    }>(id, created.pendingToken);
+    assert.equal(unchanged.mode, 'PENDING');
+    assert.deepEqual(unchanged.request, created.request);
+  }
+  const result = await request<{ request: FinalPendingRequest }>(
+    path,
+    {
+      reason: 'Khách đổi ý',
+    },
+    staff.token,
+  );
+  assert.equal(result.request.status, 'REJECTED');
+});
+
+test('PA04 TC-TT-05: rejection is recoverable by its guest and does not create an order or KDS entry', async () => {
+  const { row, dish, created } = await pendingDecisionFixture();
+  const otherGuest = await pending(row.qrCode, [
+    { menuItemId: dish.id, quantity: 1 },
+  ]);
+  const { id } = created.request;
+  const path = `/orders/${id}/cancel`;
+  const reason = 'Khách đổi ý';
+  const result = await request<{ request: FinalPendingRequest }>(
+    path,
+    { reason: `  ${reason}  ` },
+    staff.token,
+  );
+  assert.equal(result.request.id, id);
+  assert.equal(result.request.status, 'REJECTED');
+  assert.equal(result.request.rejectionReason, reason);
+  assert.deepEqual(await readPendingOrder(id, created.pendingToken), {
+    mode: 'REJECTED',
+    request: result.request,
+  });
+  const denied = await readPendingOrder<ApiError>(
+    id,
+    otherGuest.pendingToken,
+    403,
+  );
+  assert.equal(denied.code, 'SESSION_ACCESS_DENIED');
+  assert.equal(JSON.stringify(denied).includes(reason), false);
+  assert.deepEqual(await request(path, { reason }, staff.token), result);
+  await request(path, { reason: 'Khách đã rời quán' }, staff.token, 409);
+  const approval = await request<ApiError>(
+    `/orders/${id}/approve`,
+    {},
+    staff.token,
+    409,
+  );
+  assert.equal(approval.code, 'REQUEST_ALREADY_PROCESSED');
+  assert.deepEqual(await readPendingOrder(id, created.pendingToken), {
+    mode: 'REJECTED',
+    request: result.request,
+  });
+
+  const pos = await request<PosOverviewResponse>(
+    '/service/pos/overview',
+    undefined,
+    staff.token,
+  );
+  assert.deepEqual(
+    pos.pendingRequests
+      .filter((item) => item.tableId === row.id)
+      .map((item) => item.id),
+    [otherGuest.request.id],
+  );
+  assert.equal(
+    pos.tables.find((table) => table.id === row.id)?.status,
+    'EMPTY',
+  );
+  const queue = await request<KdsQueueResponse>(
+    '/service/kds/queue',
+    undefined,
+    barista.token,
+  );
+  assert.equal(
+    [...queue.queue, ...queue.ready].some((item) => item.tableId === row.id),
+    false,
+  );
+  assert.equal(
+    await runtime.prisma.order.count({ where: { tableId: row.id } }),
+    0,
+  );
+  assert.equal(
+    await runtime.prisma.serviceSession.count({ where: { tableId: row.id } }),
+    0,
+  );
+});
+
+test('PA04 TC-KH-05: a guest can reload or repeat their own cancellation', async () => {
+  const { row, created } = await pendingDecisionFixture();
+  const { id } = created.request;
+  const path = `/orders/${id}/cancel`;
+  await request(
+    path,
+    {},
+    undefined,
+    403,
+    'POST',
+    undefined,
+    undefined,
+    randomUUID(),
+  );
+  await request(
+    path,
+    { reason: 'Khách đổi ý' },
+    undefined,
+    400,
+    'POST',
+    undefined,
+    undefined,
+    created.pendingToken,
+  );
+  const cancelled = await request<{ request: FinalPendingRequest }>(
+    path,
+    {},
+    undefined,
+    200,
+    'POST',
+    undefined,
+    undefined,
+    created.pendingToken,
+  );
+  assert.equal(cancelled.request.status, 'CANCELLED');
+  assert.equal(cancelled.request.rejectionReason, undefined);
+  assert.deepEqual(await readPendingOrder(id, created.pendingToken), {
+    mode: 'CANCELLED',
+    request: cancelled.request,
+  });
+  assert.deepEqual(
+    await request(
+      path,
+      {},
+      undefined,
+      200,
+      'POST',
+      undefined,
+      undefined,
+      created.pendingToken,
+    ),
+    cancelled,
+  );
+  const denied = await request<ApiError>(
+    `/orders/${id}/approve`,
+    {},
+    staff.token,
+    409,
+  );
+  assert.equal(denied.code, 'REQUEST_ALREADY_PROCESSED');
+  assert.equal(
+    await runtime.prisma.order.count({ where: { tableId: row.id } }),
+    0,
+  );
+});
+
+for (const actor of ['SERVER', 'CUSTOMER'] as const) {
+  test(`PA04 TC-TT-05/TC-KH-05: approval and ${actor} cancellation have one final outcome`, async () => {
+    const { row, created } = await pendingDecisionFixture();
+    const { id } = created.request;
+    const approvePath = `/orders/${id}/approve`;
+    const cancelPath = `/orders/${id}/cancel`;
+    const body = actor === 'SERVER' ? { reason: 'Khách đổi ý' } : {};
+    const cancelHeaders: Record<string, string> =
+      actor === 'SERVER'
+        ? { Authorization: `Bearer ${staff.token}` }
+        : { 'x-pending-token': created.pendingToken };
+    const [approval, cancellation] = await Promise.all([
+      fetch(base + '/api' + approvePath, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${staff.token}`,
+        },
+        body: '{}',
+      }),
+      fetch(base + '/api' + cancelPath, {
+        method: 'POST',
+        headers: new Headers({
+          'Content-Type': 'application/json',
+          ...cancelHeaders,
+        }),
+        body: JSON.stringify(body),
+      }),
+    ]);
+    await Promise.all([approval.json(), cancellation.json()]);
+    assert.deepEqual([approval.status, cancellation.status].sort(), [200, 409]);
+    if (approval.ok) {
+      const conflict = await request<ApiError>(
+        cancelPath,
+        body,
+        actor === 'SERVER' ? staff.token : undefined,
+        409,
+        'POST',
+        undefined,
+        undefined,
+        actor === 'CUSTOMER' ? created.pendingToken : undefined,
+      );
+      assert.equal(conflict.code, 'REQUEST_ALREADY_PROCESSED');
+      const approved = await readPendingOrder<
+        ApproveOrderResponse & { mode: string }
+      >(id, created.pendingToken);
+      assert.equal(approved.mode, 'APPROVED');
+      assert.equal(approved.order.items.length, 1);
+      assert.equal(
+        await runtime.prisma.order.count({ where: { tableId: row.id } }),
+        1,
+      );
+    } else {
+      const conflict = await request<ApiError>(
+        approvePath,
+        {},
+        staff.token,
+        409,
+      );
+      assert.equal(conflict.code, 'REQUEST_ALREADY_PROCESSED');
+      const final = await readPendingOrder<{
+        mode: string;
+        request: FinalPendingRequest;
+      }>(id, created.pendingToken);
+      const expected = actor === 'SERVER' ? 'REJECTED' : 'CANCELLED';
+      assert.equal(final.mode, expected);
+      assert.equal(final.request.status, expected);
+      assert.equal(
+        await runtime.prisma.order.count({ where: { tableId: row.id } }),
+        0,
+      );
+    }
+  });
+}
+
+test('PA04 TC-KH-05: cancellation starts a new lookup TTL and an untouched request expires', async () => {
+  const row = await table();
+  const dish = await runtime.prisma.menuItem.findUniqueOrThrow({
+    where: { code: 'CAFFE-AMERICANO' },
+  });
+  let now = Date.now();
+  const flow = new ServiceFlow({
+    repository: new PrismaServiceRepository(runtime.prisma),
+    pendingStore: new InMemoryPendingStore(2, () => now),
+    pendingTtlSeconds: 2,
+    now: () => now,
+  });
+  const order = {
+    qrCode: row.qrCode,
+    items: [{ menuItemId: dish.id, quantity: 1 }],
+  };
+  const cancelled = (await flow.createOrder(order)).payload;
+  const untouched = (await flow.createOrder(order)).payload;
+  assert.equal(cancelled.mode, 'PENDING');
+  assert.equal(untouched.mode, 'PENDING');
+  now += 1500;
+  const decision = await flow.cancelPendingRequest(cancelled.request.id, {
+    pendingToken: cancelled.pendingToken,
+  });
+  now += 500;
+  await assert.rejects(
+    flow.getRequestStatus(untouched.request.id, untouched.pendingToken),
+    {
+      statusCode: 410,
+      code: 'REQUEST_EXPIRED',
+    },
+  );
+  assert.deepEqual(
+    await flow.getRequestStatus(cancelled.request.id, cancelled.pendingToken),
+    {
+      mode: 'CANCELLED',
+      request: decision.request,
+    },
+  );
+  now += 1499;
+  await flow.getRequestStatus(cancelled.request.id, cancelled.pendingToken);
+  now += 1;
+  await assert.rejects(
+    flow.getRequestStatus(cancelled.request.id, cancelled.pendingToken),
+    {
+      statusCode: 410,
+      code: 'REQUEST_EXPIRED',
+    },
   );
 });
 

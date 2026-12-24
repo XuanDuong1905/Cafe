@@ -10,6 +10,7 @@
     "test": "node --import tsx --test src/modules/service/service.test.ts src/modules/service/pending-store.test.ts src/modules/billing/billing.test.ts src/modules/reports/reports.test.ts src/modules/auth/auth.test.ts src/modules/catalog/catalog.test.ts",
     "start": "node --env-file-if-exists=../../.env dist/server.js",
     "db:generate": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js generate",
+    "db:deploy": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js migrate deploy",
     "db:migrate": "node --env-file-if-exists=../../.env ../../node_modules/prisma/build/index.js migrate dev",
     "db:seed": "node --env-file-if-exists=../../.env --import tsx prisma/seed.ts"
   },

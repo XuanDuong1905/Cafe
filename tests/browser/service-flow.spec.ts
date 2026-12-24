@@ -10,10 +10,44 @@ async function login(
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }
+
+test('PA04 TC-TT-05: staff rejects a pending request with a reason visible after customer reload', async ({ browser, baseURL }) => {
+  const customerContext = await browser.newContext({ baseURL });
+  const staffContext = await browser.newContext({ baseURL });
+  try {
+    const customer = await customerContext.newPage();
+    const pos = await staffContext.newPage();
+    await customer.goto('/menu?qr=QR-B02');
+    await customer.getByRole('button', { name: 'Thêm Caffè Latte', exact: true }).click();
+    await customer.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    const pending = customer.getByRole('heading', { name: 'Đang chờ nhân viên duyệt' });
+    await expect(pending).toBeVisible();
+
+    await login(pos, '/pos', 'server', 'Server@123');
+    const request = pos.locator('.pos-queue-row').filter({ hasText: 'B02' });
+    await request.getByRole('button', { name: 'Từ chối', exact: true }).click();
+    const dialog = pos.getByRole('dialog', { name: 'Từ chối yêu cầu · B02' });
+    const confirm = dialog.getByRole('button', { name: 'Xác nhận từ chối' });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByLabel('Lý do từ chối').fill('Món cần thêm thời gian chuẩn bị');
+    await confirm.click();
+    await expect(request).toHaveCount(0);
+    const reason = customer.getByText('Nhân viên đã từ chối yêu cầu. Lý do: Món cần thêm thời gian chuẩn bị', { exact: true });
+    await expect(reason).toBeVisible();
+    await expect(pending).toHaveCount(0);
+    await customer.reload();
+    await expect(reason).toBeVisible();
+    await expect(pending).toHaveCount(0);
+  } finally {
+    await Promise.all([customerContext.close(), staffContext.close()]);
+  }
+});
+
 test('real UI: customer request, approval, KDS, full invoice, manager report and QR download', async ({
   browser,
   baseURL,
 }) => {
+  test.setTimeout(120_000);
   const contexts = await Promise.all(
     Array.from({ length: 4 }, () => browser.newContext({ baseURL })),
   );
@@ -45,6 +79,7 @@ test('real UI: customer request, approval, KDS, full invoice, manager report and
     await expect(
       customer.getByRole('heading', { name: 'Đơn hàng của bạn · B03' }),
     ).toBeVisible();
+    const orderCode = await pos.locator('.pos-slip-sub .mono-code').innerText();
     await login(kds, '/kds', 'barista', 'Barista@123');
     const card = kds.locator('article').filter({ hasText: 'B03' });
     await contexts[0].setOffline(true);
@@ -126,6 +161,31 @@ test('real UI: customer request, approval, KDS, full invoice, manager report and
       customer.getByText('Lượt phục vụ đã kết thúc.', { exact: false }),
     ).toBeVisible();
     await login(admin, '/admin', 'manager', 'Manager@123');
+    await admin.getByRole('button', { name: 'Tra cứu đơn', exact: true }).click();
+    const codeField = admin.getByLabel('Mã đơn', { exact: true });
+    await codeField.fill(orderCode);
+    await admin.getByRole('combobox', { name: /Trạng thái/ }).selectOption('PAID');
+    await admin.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+    const orderRows = admin.locator('.admin-table tbody tr');
+    await expect(orderRows).toHaveCount(1);
+    await expect(orderRows.first()).toContainText(orderCode);
+    await expect(orderRows.first()).toContainText('B03');
+    await orderRows.first().getByRole('button', { name: 'Xem', exact: true }).click();
+    const orderDetails = admin.getByRole('dialog');
+    await expect(orderDetails.getByRole('heading', { name: `B03 · ${orderCode}` })).toBeVisible();
+    await expect(orderDetails).toContainText('Caffè Latte');
+    await expect(orderDetails).toContainText('× 2');
+    await expect(orderDetails).toContainText('Tiền mặt');
+    await orderDetails.getByRole('button', { name: 'Đóng', exact: true }).click();
+    await codeField.fill('ORD-NOT-FOUND');
+    await admin.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+    await expect(admin.getByText('Không có đơn phù hợp trong khoảng lọc đã chọn.')).toBeVisible();
+    await expect(orderRows).toHaveCount(0);
+    for (const width of [360, 768, 1280]) {
+      await admin.setViewportSize({ width, height: 844 });
+      await expect(codeField).toBeVisible();
+      expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
     await admin.getByRole('button', { name: 'Doanh thu', exact: true }).click();
     await expect(
       admin.getByText('Doanh thu đã thu', { exact: true }),
@@ -177,7 +237,14 @@ test('route guards and admin create/edit forms', async ({
       page.getByRole('heading', { name: 'Không có quyền truy cập' }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Đăng xuất' }).click();
-    await login(page, '/admin', 'manager', 'Manager@123');
+    await login(page, '/pos', 'manager', 'Manager@123');
+    await expect(page).toHaveURL(/\/admin$/);
+    for (const path of ['/pos', '/kds']) {
+      await page.goto(path);
+      await expect(page.getByRole('heading', { name: 'Không có quyền truy cập' })).toBeVisible();
+      await page.getByRole('button', { name: 'Mở khu vực của tôi' }).click();
+      await expect(page).toHaveURL(/\/admin$/);
+    }
     await page.getByRole('button', { name: 'Thêm mới' }).click();
     const form = page.getByRole('dialog');
     await form.getByLabel('Mã', { exact: true }).fill('UI-TEST');
@@ -202,6 +269,42 @@ test('route guards and admin create/edit forms', async ({
   } finally {
     await context.close();
   }
+});
+
+test('F06: protected routes preserve the intended URL and reject untrusted return destinations', async ({ page }) => {
+  test.setTimeout(120_000);
+  for (const [path, username, password, heading] of [
+    ['/pos', 'server', 'Server@123', 'Phục vụ · POS'],
+    ['/kds', 'barista', 'Barista@123', 'Pha chế · KDS'],
+    ['/admin', 'manager', 'Manager@123', 'Quản lý quán'],
+  ]) {
+    const target = `${path}?from=route-test#workspace`;
+    await page.goto('/menu?qr=QR-B01');
+    await page.goto(target);
+    await expect(page).toHaveURL((url) => url.pathname === '/login' && url.searchParams.get('next') === target);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Đăng nhập nhân viên' })).toBeVisible();
+    await page.getByLabel('Tên đăng nhập', { exact: true }).fill(username);
+    await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await expect(page).toHaveURL((url) => `${url.pathname}${url.search}${url.hash}` === target);
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/menu\?qr=QR-B01$/);
+    await page.goForward();
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+    await expect(page).toHaveURL((url) => url.pathname === '/login' && url.searchParams.get('next') === target);
+    await expect(page.getByRole('heading', { name: 'Đăng nhập nhân viên' })).toBeVisible();
+  }
+  await login(page, '/login?next=%2F%2Fexample.invalid%2F', 'server', 'Server@123');
+  await expect(page).toHaveURL(/\/pos$/);
+  await page.goto('/route-khong-ton-tai');
+  await expect(page.getByRole('heading', { name: 'Không tìm thấy trang' })).toBeVisible();
+  await page.getByRole('link', { name: 'Về thực đơn' }).click();
+  await expect(page).toHaveURL(/\/menu$/);
 });
 
 test('unavailable item reason reaches customer, cancellation unlocks empty-session closure', async ({
@@ -400,11 +503,23 @@ test('failed credential writes leave no stored passwords and temporary auth-chec
     await expect(
       page.getByRole('heading', { name: 'Đăng nhập nhân viên' }),
     ).toBeVisible();
+    await expect(page).toHaveURL((url) => url.pathname === '/login' && url.searchParams.get('next') === '/pos');
+    const expired = page.getByText('Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.');
+    await expect(expired).toBeVisible();
+    await page.reload();
+    await expect(expired).toBeVisible();
     expect(
       await page.evaluate(
         () => sessionStorage.getItem('cafe:staff-token') === null,
       ),
     ).toBe(true);
+    await page.unroute('**/api/auth/me');
+    await page.getByLabel('Tên đăng nhập', { exact: true }).fill('server');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('Server@123');
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await expect(page).toHaveURL(/\/pos$/);
+    await expect(page.getByRole('heading', { name: 'Phục vụ · POS' })).toBeVisible();
+    await expect(expired).toHaveCount(0);
   } finally {
     await context.close();
   }
@@ -550,6 +665,7 @@ test('PA04 TC-TT-03/07/08: POS collects a split invoice and then closes the rema
       ),
     ).toBeVisible();
 
+    await receipt.getByRole('button', { name: 'Đóng hóa đơn' }).click();
     await split.click();
     await expect(quantity).toHaveAttribute('max', '1');
     await quantity.fill('2');

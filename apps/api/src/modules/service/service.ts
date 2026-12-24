@@ -6,6 +6,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import type {
   AddOrderItemsBody,
+  ApiErrorCode,
   ApproveOrderResponse,
   CancelPendingRequestResponse,
   CloseEmptySessionResponse,
@@ -19,6 +20,7 @@ import type {
   OrderItemInput,
   PendingOrderItemDto,
   PendingOrderRequestDto,
+  PendingRequestStatusResponse,
   PosOverviewResponse,
   TableAccessResponse,
   TableDto,
@@ -201,7 +203,8 @@ export class ServiceFlow {
           const pending = await this.pendingStore.getPendingRequest(
             payload.request.id,
           );
-          if (pending) this.publisher.emitOrderPending(pending.request);
+          if (pending?.request.status === 'PENDING')
+            this.publisher.emitOrderPending(pending.request);
         }
         return {
           statusCode: cached.statusCode,
@@ -428,17 +431,33 @@ export class ServiceFlow {
    */
   public cancelPendingRequest(
     requestId: string,
-    actor: { pendingToken?: string; staff?: StaffUserContext },
+    actor: { pendingToken?: string; staff?: StaffUserContext; reason?: string },
   ) {
-    return this.withLock(REDIS_KEYS.approveLock(requestId), () =>
-      this.cancelPendingRequestImpl(requestId, actor),
+    return this.withLock(
+      REDIS_KEYS.approveLock(requestId),
+      () => this.cancelPendingRequestImpl(requestId, actor),
+      'REQUEST_ALREADY_PROCESSED',
     );
   }
 
   private async cancelPendingRequestImpl(
     requestId: string,
-    actor: { pendingToken?: string; staff?: StaffUserContext },
+    actor: { pendingToken?: string; staff?: StaffUserContext; reason?: string },
   ): Promise<CancelPendingRequestResponse> {
+    const isServer = actor.staff?.role === 'SERVER';
+    if (actor.staff && !isServer)
+      throw new ServiceError(
+        403, 'FORBIDDEN', 'Bạn không có quyền từ chối yêu cầu.',
+      );
+
+    const approval = await this.repository.getReceipt(`approved:${requestId}`);
+    if (approval) {
+      if (!isServer && (
+        !actor.pendingToken || approval.fingerprint !== this.digest(actor.pendingToken)
+      ))
+        throw new ServiceError(403, 'SESSION_ACCESS_DENIED', 'Không có quyền hủy yêu cầu này.');
+      throw new ServiceError(409, 'REQUEST_ALREADY_PROCESSED', 'Yêu cầu đã được duyệt.');
+    }
     const stored = await this.pendingStore.getPendingRequest(requestId);
     if (!stored) {
       throw new ServiceError(
@@ -448,8 +467,6 @@ export class ServiceFlow {
       );
     }
 
-    const isServer =
-      actor.staff?.role === 'SERVER' || actor.staff?.role === 'MANAGER';
     const isOwner = Boolean(
       actor.pendingToken && actor.pendingToken === stored.pendingToken,
     );
@@ -461,14 +478,43 @@ export class ServiceFlow {
       );
     }
 
-    await this.pendingStore.deletePendingRequest(
-      stored.request.id,
-      stored.request.tableId,
-    );
+    const reason = actor.reason?.trim();
+    if (isServer ? !reason || reason.length > 1000 : actor.reason !== undefined)
+      throw new ServiceError(
+        400, 'VALIDATION_ERROR', isServer
+          ? 'Lý do từ chối phải từ 1 đến 1.000 ký tự.'
+          : 'Khách tự hủy yêu cầu không cần lý do.',
+      );
+
+    const status = isServer ? 'REJECTED' : 'CANCELLED';
+    if (stored.request.status !== 'PENDING') {
+      if (stored.request.status === status && stored.request.rejectionReason === reason) {
+        this.publisher.emitPendingCancelled?.(stored.request);
+        return { request: stored.request };
+      }
+      throw new ServiceError(409, 'REQUEST_ALREADY_PROCESSED', 'Yêu cầu đã được xử lý.');
+    }
+
+    const now = this.now();
     const cancelled: PendingOrderRequestDto = {
       ...stored.request,
-      status: 'CANCELLED',
+      status,
+      ...(isServer ? { rejectionReason: reason } : {}),
+      decidedAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + this.pendingTtlSeconds * 1000).toISOString(),
     };
+    const saved = await this.pendingStore.finalizePendingRequest(
+      {
+        request: cancelled,
+        pendingToken: stored.pendingToken,
+        decidedBy: isServer
+          ? { type: 'STAFF', id: actor.staff!.id }
+          : { type: 'CUSTOMER', id: this.digest(stored.pendingToken) },
+      },
+      this.pendingTtlSeconds,
+    );
+    if (!saved)
+      throw new ServiceError(409, 'REQUEST_ALREADY_PROCESSED', 'Yêu cầu đã được xử lý hoặc hết hạn.');
     this.publisher.emitPendingCancelled?.(cancelled);
     return {
       request: cancelled,
@@ -487,11 +533,11 @@ export class ServiceFlow {
     staff: StaffUserContext,
     _idempotencyKey?: string,
   ): Promise<ApproveOrderResponse> {
-    if (staff.role !== 'SERVER' && staff.role !== 'MANAGER') {
+    if (staff.role !== 'SERVER') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên phục vụ hoặc quản lý mới được duyệt yêu cầu.',
+        'Chỉ nhân viên phục vụ mới được duyệt yêu cầu.',
       );
     }
 
@@ -523,6 +569,8 @@ export class ServiceFlow {
           'Yêu cầu chờ duyệt đã hết hạn hoặc đã được xử lý trước đó.',
         );
       }
+      if (stored && stored.request.status !== 'PENDING')
+        throw new ServiceError(409, 'REQUEST_ALREADY_PROCESSED', 'Yêu cầu đã được xử lý.');
 
       const previous = previousApproval?.result as
         ApproveOrderResponse | undefined;
@@ -867,11 +915,11 @@ export class ServiceFlow {
     let actorId: string;
 
     if (actor.staff) {
-      if (actor.staff.role !== 'SERVER' && actor.staff.role !== 'MANAGER') {
+      if (actor.staff.role !== 'SERVER') {
         throw new ServiceError(
           403,
           'FORBIDDEN',
-          'Chỉ khách thuộc lượt, nhân viên phục vụ hoặc quản lý mới được điều chỉnh/hủy dòng món.',
+          'Chỉ khách thuộc lượt hoặc nhân viên phục vụ mới được điều chỉnh/hủy dòng món.',
         );
       }
       actorType = 'STAFF';
@@ -1073,11 +1121,11 @@ export class ServiceFlow {
     nextStatus: KdsNextItemStatus,
     staff: StaffUserContext,
   ): Promise<OrderItemActionResponse> {
-    if (staff.role !== 'BARISTA' && staff.role !== 'MANAGER') {
+    if (staff.role !== 'BARISTA') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên pha chế hoặc quản lý mới được cập nhật tiến độ pha chế.',
+        'Chỉ nhân viên pha chế mới được cập nhật tiến độ pha chế.',
       );
     }
 
@@ -1134,11 +1182,11 @@ export class ServiceFlow {
     reason: string,
     staff: StaffUserContext,
   ): Promise<OrderItemActionResponse> {
-    if (staff.role !== 'BARISTA' && staff.role !== 'MANAGER') {
+    if (staff.role !== 'BARISTA') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên pha chế hoặc quản lý mới được báo món không thể phục vụ.',
+        'Chỉ nhân viên pha chế mới được báo món không thể phục vụ.',
       );
     }
 
@@ -1193,11 +1241,11 @@ export class ServiceFlow {
     itemId: string,
     staff: StaffUserContext,
   ): Promise<OrderItemActionResponse> {
-    if (staff.role !== 'SERVER' && staff.role !== 'MANAGER') {
+    if (staff.role !== 'SERVER') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên phục vụ hoặc quản lý mới được xác nhận đã giao món.',
+        'Chỉ nhân viên phục vụ mới được xác nhận đã giao món.',
       );
     }
 
@@ -1249,11 +1297,11 @@ export class ServiceFlow {
     sessionId: string,
     staff: StaffUserContext,
   ): Promise<CloseEmptySessionResponse> {
-    if (staff.role !== 'SERVER' && staff.role !== 'MANAGER') {
+    if (staff.role !== 'SERVER') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên phục vụ hoặc quản lý mới được đóng lượt phục vụ.',
+        'Chỉ nhân viên phục vụ mới được đóng lượt phục vụ.',
       );
     }
 
@@ -1322,11 +1370,11 @@ export class ServiceFlow {
   public async getPosOverview(
     staff: StaffUserContext,
   ): Promise<PosOverviewResponse> {
-    if (staff.role !== 'SERVER' && staff.role !== 'MANAGER') {
+    if (staff.role !== 'SERVER') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên phục vụ hoặc quản lý mới được xem màn hình POS.',
+        'Chỉ nhân viên phục vụ mới được xem màn hình POS.',
       );
     }
 
@@ -1344,7 +1392,10 @@ export class ServiceFlow {
     };
   }
 
-  public async getRequestStatus(requestId: string, pendingToken?: string) {
+  public async getRequestStatus(
+    requestId: string,
+    pendingToken?: string,
+  ): Promise<PendingRequestStatusResponse> {
     if (!pendingToken)
       throw new ServiceError(
         403,
@@ -1383,7 +1434,10 @@ export class ServiceFlow {
         'SESSION_ACCESS_DENIED',
         'Mã sở hữu không hợp lệ.',
       );
-    return { mode: 'PENDING' as const, request: stored.request };
+    const status = stored.request.status;
+    if (status === 'REJECTED' || status === 'CANCELLED')
+      return { mode: status, request: stored.request };
+    return { mode: 'PENDING', request: stored.request };
   }
 
   /**
@@ -1391,11 +1445,11 @@ export class ServiceFlow {
    * Pending requests in Redis NEVER appear here (TC-02, TC-19).
    */
   public async getKdsQueue(staff: StaffUserContext): Promise<KdsQueueResponse> {
-    if (staff.role !== 'BARISTA' && staff.role !== 'MANAGER') {
+    if (staff.role !== 'BARISTA') {
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ nhân viên pha chế hoặc quản lý mới được xem hàng đợi KDS.',
+        'Chỉ nhân viên pha chế mới được xem hàng đợi KDS.',
       );
     }
 
@@ -1474,12 +1528,16 @@ export class ServiceFlow {
     return createHash('sha256').update(value).digest('hex');
   }
 
-  private async withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  private async withLock<T>(
+    key: string,
+    fn: () => Promise<T>,
+    conflictCode: ApiErrorCode = 'CONCURRENT_MODIFICATION',
+  ): Promise<T> {
     const token = await this.pendingStore.acquireLock(key, 60_000);
     if (!token)
       throw new ServiceError(
         409,
-        'CONCURRENT_MODIFICATION',
+        conflictCode,
         'Bàn đang được xử lý, vui lòng thử lại.',
       );
     try {

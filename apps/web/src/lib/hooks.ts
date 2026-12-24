@@ -3,9 +3,12 @@ import { apiRequest, errorMessage } from './api';
 export function useResource<T>(path: string, enabled = true) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const [settledPath, setSettledPath] = useState<string>();
   const generation = useRef(0);
   const reload = useCallback(async () => {
     const current = ++generation.current;
+    setPending(true);
     try {
       const result = await apiRequest<T>(path);
       if (current === generation.current) {
@@ -14,12 +17,17 @@ export function useResource<T>(path: string, enabled = true) {
       }
     } catch (error) {
       if (current === generation.current) setError(errorMessage(error));
+    } finally {
+      if (current === generation.current) {
+        setSettledPath(path);
+        setPending(false);
+      }
     }
   }, [path]);
   useEffect(() => {
     if (enabled) void reload();
   }, [enabled, reload]);
-  return { data, error, reload, setError };
+  return { data, error, reload, setError, loading: enabled && (pending || settledPath !== path) };
 }
 export function useAction(reload: () => Promise<void>) {
   const [busy, setBusy] = useState(false);

@@ -5,7 +5,7 @@ import type {
   ServerToClientEvents,
   SocketRoomJoinPayload,
 } from '@cafe/contracts';
-import { clearLogin, getToken } from './api';
+import { expireLogin, getToken } from './api';
 
 export function useRealtime(
   payload: SocketRoomJoinPayload | null,
@@ -49,7 +49,7 @@ export function useRealtime(
     socket.on('connect_error', (error) => {
       connected = false;
       setStatus('Chưa kết nối trực tiếp, đang tải định kỳ');
-      if (error.message === 'UNAUTHORIZED' && token) clearLogin();
+      if (error.message === 'UNAUTHORIZED' && token) expireLogin(token);
     });
     for (const event of [
       'order:pending',

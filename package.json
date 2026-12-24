@@ -14,6 +14,7 @@
     "build": "npm run build -w @cafe/contracts && npm run build -w @cafe/api && npm run build -w @cafe/web",
     "typecheck": "npm run build -w @cafe/contracts && npm run typecheck -w @cafe/api && npm run typecheck -w @cafe/web",
     "db:generate": "npm run db:generate -w @cafe/api",
+    "db:deploy": "npm run db:deploy -w @cafe/api",
     "db:migrate": "npm run db:migrate -w @cafe/api",
     "db:seed": "npm run db:seed -w @cafe/api",
     "test": "npm test -w @cafe/api && npm run test:web",
@@ -26,7 +27,6 @@
     "@playwright/test": "^1.66.0",
     "concurrently": "^9.2.1",
     "embedded-postgres": "^16.16.0-beta.19",
-    "prettier": "^3.10.2",
     "typescript": "~5.9.3"
   }
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import type {
   CreateInvoiceResponse,
   InvoiceAllocationInput,
@@ -8,13 +9,13 @@ import type {
   PaymentMethod,
   PendingInvoiceDto,
   PosOverviewResponse,
+  StaffDto,
 } from '@cafe/contracts';
 import {
   ApiFailure,
   apiRequest,
   clearStaffIntent,
   errorMessage,
-  getStaff,
   money,
   timeAgo,
 } from '../../lib/api';
@@ -24,6 +25,7 @@ import {
   formatPaymentMethod,
 } from '../../lib/format';
 import { useAction, useResource } from '../../lib/hooks';
+import { shakeElement, useTween } from '../../lib/motion';
 import { useNow } from '../../lib/useNow';
 import { useRealtime } from '../../lib/socket';
 import { SplitCheckout } from './SplitCheckout';
@@ -61,13 +63,13 @@ function readPayment(key: string): PaymentAttempt | null {
   }
 }
 
-export function POS() {
+export function POS({ staff }: { staff: StaffDto }) {
   const resource = useResource<PosOverviewResponse>(
     '/api/service/pos/overview',
   );
   const action = useAction(resource.reload);
   const now = useNow(30_000);
-  const [paymentKey] = useState(() => `cafe:last-payment:${getStaff()!.id}`);
+  const [paymentKey] = useState(() => `cafe:last-payment:${staff.id}`);
   const [attempt, setAttempt] = useState(() => readPayment(paymentKey));
   const initialAttempt = useRef(attempt);
   const [recoveryError, setRecoveryError] = useState('');
@@ -146,10 +148,18 @@ export function POS() {
   const [checkoutRetry, setCheckoutRetry] = useState(0);
   const [cancelling, setCancelling] = useState('');
   const [cancelReason, setCancelReason] = useState('');
+  const cancelFormRef = useRef<HTMLFormElement>(null);
+  const rejectFormRef = useRef<HTMLFormElement>(null);
+  const [rejection, setRejection] = useState<{
+    id: string;
+    tableCode: string;
+  } | null>(null);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const rejectionTitleId = useId();
   const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
   const [previewTimestamp, setPreviewTimestamp] = useState('');
   const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'READY'>('ALL');
-  const currentStaff = getStaff();
+  const currentStaff = staff;
 
   const data = resource.data;
   const pendingList = data?.pendingRequests || [];
@@ -165,6 +175,11 @@ export function POS() {
   );
   const order =
     openOrders.find((item) => item.id === selected) || visibleOrders[0];
+
+  const animatedShiftPaid = useTween(data?.shiftPaidVnd ?? 0, 420);
+  const animatedOrderTotal = useTween(order?.totalVnd ?? 0, 340);
+  const animatedOrderPaid = useTween(order?.paidVnd ?? 0, 340);
+  const animatedOrderRemaining = useTween(order?.remainingVnd ?? 0, 340);
 
   const activeOrderId = order?.id ?? '';
   useEffect(() => {
@@ -313,24 +328,33 @@ export function POS() {
       <div className="pos-bar">
         <div className="pos-bar-inner">
           <div className="pos-bar-tabs" aria-label="Lọc công việc phục vụ">
-            <h1 className="pos-bar-heading">Phục vụ · POS</h1>
-            {(
-              [
-                ['ALL', 'Tất cả', openOrders.length + pendingList.length],
-                ['PENDING', 'Chờ duyệt', pendingList.length],
-                ['READY', 'Chờ giao', readyCount],
-              ] as const
-            ).map(([value, label, count]) => (
-              <button
-                key={value}
-                type="button"
-                className={`pos-bar-tab${filter === value ? ' active' : ''}`}
-                aria-pressed={filter === value}
-                onClick={() => setFilter(value)}
-              >
-                {label} <span className="pos-bar-count">{count}</span>
-              </button>
-            ))}
+            <h1 className="pos-bar-heading">
+              <span className="pos-rise">
+                <span className="pos-rise-inner">Phục vụ · POS</span>
+              </span>
+            </h1>
+            <div className="pos-filter-group">
+              {(
+                [
+                  ['ALL', 'Tất cả', openOrders.length + pendingList.length],
+                  ['PENDING', 'Chờ duyệt', pendingList.length],
+                  ['READY', 'Chờ giao', readyCount],
+                ] as const
+              ).map(([value, label, count]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`pos-bar-tab${filter === value ? ' active' : ''}`}
+                  aria-pressed={filter === value}
+                  onClick={() => setFilter(value)}
+                >
+                  <span>{label}</span>
+                  <span key={count} className="pos-bar-count pos-pop">
+                    {count}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="pos-bar-meta">
@@ -339,22 +363,40 @@ export function POS() {
               className={`pos-live-label${live === 'Đã kết nối trực tiếp' ? '' : ' pending'}`}
             >
               <span
-                className={`pos-dot ${live === 'Đã kết nối trực tiếp' ? 'green' : 'amber'}`}
+                className={`pos-dot ${live === 'Đã kết nối trực tiếp' ? 'green is-pulse' : 'amber'}`}
                 aria-hidden="true"
               />
               {live}
             </span>
-            <span>·</span>
-            <span>Bạn đã thu hôm nay</span>
-            <strong className="tabular">{money(data?.shiftPaidVnd ?? 0)}</strong>
+            <span className="pos-shift-chip">
+              <span>Bạn đã thu hôm nay</span>
+              <strong className="tabular">{money(animatedShiftPaid)}</strong>
+            </span>
           </div>
         </div>
       </div>
 
       {!data && !resource.error ? (
-        <p role="status" className="pos-loading">
-          Đang tải dữ liệu phục vụ…
-        </p>
+        <div className="pos-loading-shell">
+          <p role="status" className="pos-loading">
+            Đang tải dữ liệu phục vụ…
+          </p>
+          <div className="pos-split pos-skeleton-grid" aria-hidden="true">
+            <div className="pos-floor">
+              <div className="pos-skeleton-bar pos-shimmer" />
+              <div className="pos-table-grid">
+                {[0, 1, 2, 3].map((slot) => (
+                  <div
+                    key={slot}
+                    className="pos-skeleton-tile pos-shimmer"
+                    style={{ '--d': `${slot * 55}ms` } as CSSProperties}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="pos-skeleton-slip pos-shimmer" />
+          </div>
+        </div>
       ) : (
       <div className={`pos-split${filter === 'READY' ? ' ready-only' : ''}`}>
         <div className="pos-floor">
@@ -436,11 +478,22 @@ export function POS() {
               <section className="pos-section" aria-label="Yêu cầu chờ duyệt">
                 <div className="pos-section-head">
                   <h2>Yêu cầu chờ duyệt</h2>
-                  <span className="tabular">{pendingList.length} yêu cầu</span>
+                  <span
+                    key={pendingList.length}
+                    className="pos-section-count pos-pop tabular"
+                  >
+                    {pendingList.length} yêu cầu
+                  </span>
                 </div>
                 <div className="pos-queue-list">
-                  {pendingList.map((request) => (
-                    <article className="pos-queue-row" key={request.id}>
+                  {pendingList.map((request, index) => (
+                    <article
+                      className="pos-queue-row"
+                      key={request.id}
+                      style={
+                        { '--d': `${Math.min(index, 6) * 45}ms` } as CSSProperties
+                      }
+                    >
                       <span className="pos-table-code amber">
                         {request.tableCode}
                       </span>
@@ -474,9 +527,14 @@ export function POS() {
                           type="button"
                           className="pos-btn secondary sm"
                           disabled={action.busy}
-                          onClick={() =>
-                            void mutate(`/api/orders/${request.id}/cancel`)
-                          }
+                          onClick={() => {
+                            action.clear();
+                            setRejectionReason('');
+                            setRejection({
+                              id: request.id,
+                              tableCode: request.tableCode,
+                            });
+                          }}
                         >
                           Từ chối
                         </button>
@@ -491,13 +549,18 @@ export function POS() {
             <section className="pos-section" aria-label="Đơn đang phục vụ">
               <div className="pos-section-head">
                 <h2>Đơn đang phục vụ</h2>
-                <span className="tabular">{visibleOrders.length} bàn</span>
+                <span
+                  key={visibleOrders.length}
+                  className="pos-section-count pos-pop tabular"
+                >
+                  {visibleOrders.length} bàn
+                </span>
               </div>
               {visibleOrders.length === 0 ? (
                 <p className="pos-empty">Chưa có đơn đang phục vụ.</p>
               ) : (
                 <div className="pos-table-grid">
-                  {visibleOrders.map((item) => {
+                  {visibleOrders.map((item, index) => {
                     const valid = item.items.filter(
                       (l) => !['CANCELLED', 'UNAVAILABLE'].includes(l.status),
                     );
@@ -507,11 +570,20 @@ export function POS() {
                     const servedItems = valid.filter(
                       (l) => l.status === 'SERVED',
                     ).length;
+                    const servedPct = valid.length
+                      ? Math.round((servedItems / valid.length) * 100)
+                      : 0;
+                    const isPaymentPending = item.status === 'PAYMENT_PENDING';
                     return (
                       <button
                         type="button"
                         className={`pos-table-tile${order?.id === item.id ? ' selected' : ''}`}
                         key={item.id}
+                        style={
+                          {
+                            '--d': `${Math.min(index, 8) * 35}ms`,
+                          } as CSSProperties
+                        }
                         onClick={() => {
                           setSelected(item.id);
                           setInvoices(null);
@@ -531,9 +603,10 @@ export function POS() {
                             })()}
                           </span>
                           <span
-                            className={`pos-tile-state${readyItems > 0 ? ' ready' : ''}`}
+                            key={`${item.status}-${readyItems}`}
+                            className={`pos-tile-state pos-pop${isPaymentPending ? ' pending' : readyItems > 0 ? ' ready' : ''}`}
                           >
-                            {item.status === 'PAYMENT_PENDING'
+                            {isPaymentPending
                               ? 'Chờ thanh toán'
                               : readyItems > 0
                                 ? `${readyItems} món xong`
@@ -546,6 +619,12 @@ export function POS() {
                           <span>
                             Đã giao {servedItems}/{valid.length}
                           </span>
+                        </div>
+                        <div className="pos-tile-progress" aria-hidden="true">
+                          <span
+                            className={`pos-tile-progress-fill${readyItems > 0 ? ' is-ready' : ''}`}
+                            style={{ width: `${servedPct}%` }}
+                          />
                         </div>
                         <div className="pos-tile-foot">
                           <code title={item.id}>{item.id}</code>
@@ -564,7 +643,7 @@ export function POS() {
 
         <aside className="pos-slip" aria-label="Phiếu bàn đang chọn">
           {order ? (
-            <>
+            <div className="pos-slip-body" key={order.id}>
               <div className="pos-slip-head">
                 <div>
                   <h2>
@@ -579,10 +658,17 @@ export function POS() {
                     })()}
                   </h2>
                   <div className="pos-slip-sub" title={order.id}>
-                    {order.status === 'PAYMENT_PENDING'
-                      ? 'Chờ thanh toán'
-                      : 'Đang phục vụ'}{' '}
-                    · {formatOrderCode(order.id)}
+                    <span
+                      className={`pos-slip-state-badge${order.status === 'PAYMENT_PENDING' ? ' is-pending' : ''}`}
+                    >
+                      {order.status === 'PAYMENT_PENDING'
+                        ? 'Chờ thanh toán'
+                        : 'Đang phục vụ'}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="mono-code">
+                      {formatOrderCode(order.id)}
+                    </span>
                   </div>
                 </div>
                 <span className="pos-slip-time">
@@ -591,11 +677,17 @@ export function POS() {
               </div>
 
               <div className="pos-slip-lines">
-                {order.items.map((item) => {
+                {order.items.map((item, index) => {
                   const meta = formatItemStatus(item.status);
                   const struck = item.status === 'CANCELLED';
                   return (
-                    <div className="pos-slip-line" key={item.id}>
+                    <div
+                      className={`pos-slip-line${item.status === 'READY' ? ' is-ready' : ''}`}
+                      key={item.id}
+                      style={
+                        { '--d': `${Math.min(index, 8) * 30}ms` } as CSSProperties
+                      }
+                    >
                       <span className="pos-slip-qty">{item.quantity}×</span>
                       <div className="pos-slip-desc">
                         <div
@@ -604,7 +696,11 @@ export function POS() {
                           {item.name}
                         </div>
                         <div className="pos-slip-note">
-                          <span className={`status-pill ${meta.tone}`}>
+                          <span
+                            key={item.status}
+                            data-status={item.status}
+                            className={`status-pill ${meta.tone} pos-pop`}
+                          >
                             {item.status === 'UNAVAILABLE'
                               ? 'Chờ khách xác nhận hủy'
                               : meta.label}
@@ -646,7 +742,7 @@ export function POS() {
                               void mutate(`/api/order-items/${item.id}/served`)
                             }
                           >
-                            Xác nhận giao
+                            <IconCheck size={13} /> Xác nhận giao
                           </button>
                         )}
                       </div>
@@ -659,16 +755,16 @@ export function POS() {
                 <div className="pos-slip-totals">
                   <div>
                     <span>Tổng đơn</span>
-                    <span className="tabular">{money(order.totalVnd)}</span>
+                    <span className="tabular">{money(animatedOrderTotal)}</span>
                   </div>
                   <div>
                     <span>Đã thu</span>
-                    <span className="tabular">{money(order.paidVnd)}</span>
+                    <span className="tabular">{money(animatedOrderPaid)}</span>
                   </div>
                   <div className="pos-slip-due">
                     <span>Còn lại</span>
                     <strong className="tabular">
-                      {money(order.remainingVnd)}
+                      {money(animatedOrderRemaining)}
                     </strong>
                   </div>
                 </div>
@@ -812,11 +908,15 @@ export function POS() {
 
                 {pendingInvoice && cancelling === pendingInvoice.id && (
                   <form
+                    ref={cancelFormRef}
                     className="pos-cancel-form"
                     onSubmit={(event) => {
                       event.preventDefault();
-                      if (cancelReason.trim())
-                        void cancelCheckout(pendingInvoice.id);
+                      if (!cancelReason.trim()) {
+                        shakeElement(cancelFormRef.current);
+                        return;
+                      }
+                      void cancelCheckout(pendingInvoice.id);
                     }}
                   >
                     <label className="drawer-field">
@@ -824,6 +924,7 @@ export function POS() {
                       <input
                         required
                         maxLength={1000}
+                        placeholder="Nhập lý do mở lại đơn…"
                         value={cancelReason}
                         onChange={(event) =>
                           setCancelReason(event.target.value)
@@ -868,7 +969,7 @@ export function POS() {
                   Đóng lượt không có món tính tiền
                 </button>
               </div>
-            </>
+            </div>
           ) : (
             <div className="pos-empty">
               Chọn một bàn bên trái để xem chi tiết phiếu và thanh toán.
@@ -876,6 +977,83 @@ export function POS() {
           )}
         </aside>
       </div>
+      )}
+
+      {rejection && (
+        <Modal
+          titleId={rejectionTitleId}
+          className="pos-reject-dialog"
+          surfaceClassName="pos-reject-surface"
+          onClose={() => {
+            if (!action.busy) setRejection(null);
+          }}
+        >
+          <span className="pos-sheet-handle" aria-hidden="true" />
+          <div className="pos-dialog-head">
+            <h2 id={rejectionTitleId}>Từ chối yêu cầu · {rejection.tableCode}</h2>
+            <button
+              type="button"
+              className="receipt-close-x"
+              disabled={action.busy}
+              aria-label="Đóng hộp thoại từ chối"
+              onClick={() => setRejection(null)}
+            >
+              <IconX size={17} />
+            </button>
+          </div>
+          <form
+            ref={rejectFormRef}
+            className="pos-reject-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!rejectionReason.trim()) {
+                shakeElement(rejectFormRef.current);
+                return;
+              }
+              void action.run(async () => {
+                await apiRequest(`/api/orders/${rejection.id}/cancel`, {
+                  method: 'POST',
+                  body: JSON.stringify({ reason: rejectionReason.trim() }),
+                });
+                setRejection(null);
+              }, 'Đã từ chối yêu cầu và gửi lý do cho khách.');
+            }}
+          >
+            <label className="drawer-field">
+              <span>Lý do từ chối</span>
+              <input
+                required
+                maxLength={1000}
+                disabled={action.busy}
+                placeholder="Ví dụ: Quán tạm hết nguyên liệu…"
+                value={rejectionReason}
+                onChange={(event) => setRejectionReason(event.target.value)}
+              />
+            </label>
+            {action.error && (
+              <p className="notice error" role="alert">
+                {action.error}
+              </p>
+            )}
+            <div className="inline-actions pos-dialog-actions">
+              <button
+                type="button"
+                className="pos-btn secondary"
+                disabled={action.busy}
+                onClick={() => setRejection(null)}
+              >
+                Quay lại
+              </button>
+              <button
+                type="submit"
+                className="pos-btn primary"
+                disabled={action.busy || !rejectionReason.trim()}
+              >
+                {action.busy ? 'Đang gửi…' : 'Xác nhận từ chối'}
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
 
       {invoices && (() => {
@@ -971,6 +1149,7 @@ export function POS() {
               aria-label={receiptHeading}
             >
               <div className="receipt-modal">
+                <span className="pos-sheet-handle" aria-hidden="true" />
                 <div className="receipt-invoices-head">
                   <h2 id="receipt-modal-title">{receiptHeading}</h2>
                   <button
@@ -1076,7 +1255,7 @@ export function POS() {
                             <span>{money(entry.taxVnd)}</span>
                           </div>
                           <div className="receipt-grand">
-                            <span>{isPaidReceipt ? 'Tổng thanh toán' : 'Tổng cộng'}</span>
+                            <span>{isPaidReceipt ? 'Tổng' : 'Tổng cộng'}</span>
                             <strong>
                               {isPaidReceipt
                                 ? `Đã thu: ${money(entry.totalVnd)}`

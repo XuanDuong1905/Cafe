@@ -1,231 +1,84 @@
 # G18 Coffee — Quản lý quán cà phê
 
-Ứng dụng React + Express + Socket.IO, dùng PostgreSQL/Prisma lưu đơn, lượt phục vụ, hóa đơn, tài khoản; Redis lưu yêu cầu chờ duyệt và khóa thao tác. Gồm thực đơn QR cho khách, POS cho phục vụ, KDS cho pha chế và Admin cho quản lý.
+Web gồm thực đơn QR cho khách, POS cho phục vụ, KDS cho pha chế và trang quản trị. Khi chạy trên máy cá nhân, Docker Compose khởi động PostgreSQL và Redis. Lệnh `dev` khởi động cả API và giao diện web.
 
-## Chạy web trên máy đang dùng
+## Cài và chạy lần đầu
 
-Mở **Docker Desktop**, chờ Docker hoạt động. Trong VS Code, chọn **Terminal → New Terminal**, dùng PowerShell rồi chạy:
+Cần **Node.js từ 22.12**, npm và Docker Desktop hoặc Docker Engine có Compose v2. Clone nhánh `develop`, mở terminal tại thư mục gốc của repo và khởi động Docker.
 
-```powershell
-Set-Location 'D:\my-projects\Cafe\cafe-management'
-docker compose up -d --wait
-npm.cmd run dev
-```
-
-Giữ terminal này mở trong lúc sử dụng web. Lệnh cuối chạy **cả API và frontend**; không cần mở hai terminal để khởi động từng phần.
-
-Mở **http://localhost:5173/menu** để xem thực đơn, hoặc **http://localhost:5173/login** để đăng nhập nhân viên. Khi terminal hiện `Local: http://localhost:5173/` và `API: http://127.0.0.1:3001/api/health`, hai tiến trình đã khởi động.
-
-Máy phát triển hiện tại đã có `.env`, dependencies, database và migration. Cấu hình đã kiểm tra ngày 12/12/2026: PostgreSQL ở `localhost:5433`, Redis ở `localhost:6379`, API ở cổng `3001`, web ở cổng `5173`. **Giữ nguyên `.env`; không cần chạy lại seed mỗi lần mở web.** Máy mới dùng quy trình cài lần đầu bên dưới.
-
-## Cài và chạy lần đầu trên máy mới
-
-Yêu cầu Node.js **>= 22.12**, npm, Docker Desktop đang chạy và Docker Compose. Các ví dụ dùng Windows/PowerShell; `npm.cmd` tránh lỗi PowerShell chặn `npm.ps1`.
-
-**1. Mở terminal tại thư mục gốc repo**, nơi có `package.json` và `compose.yaml`:
+Các lệnh dưới đây dùng Windows PowerShell. Trên macOS/Linux, dùng `npm` thay cho `npm.cmd` và `cp .env.example .env` nếu chưa có `.env`.
 
 ```powershell
-Set-Location 'D:\my-projects\Cafe\cafe-management'
-node --version
-npm.cmd --version
-docker compose version
 npm.cmd ci
-```
-
-Thay đường dẫn nếu bạn lưu repo ở nơi khác. `npm.cmd ci` cài dependencies cho cả frontend, API và contracts.
-
-**2. Tạo cấu hình nếu chưa có:**
-
-```powershell
 if (-not (Test-Path -LiteralPath '.env')) {
     Copy-Item -LiteralPath '.env.example' -Destination '.env'
 }
 ```
 
-Mở `.env` trong editor. Mặc định PostgreSQL dùng cổng `5432`, Redis dùng `6379`. Nếu cổng `5432` đang được chương trình khác sử dụng, đổi **cả hai dòng** sau để dùng cổng `5433`:
-
-```dotenv
-POSTGRES_PORT=5433
-DATABASE_URL=postgresql://cafe:cafe_local@localhost:5433/cafe_management?schema=public
-```
-
-Ví dụ trên dùng tài khoản database mẫu của `.env.example`; nếu thay tài khoản/mật khẩu thì cập nhật `DATABASE_URL` tương ứng. Tương tự, nếu đổi `REDIS_PORT` thì đổi cả cổng trong `REDIS_URL`.
-
-Thay `JWT_SECRET` bằng một chuỗi ngẫu nhiên ổn định. Có thể tạo chuỗi để dán vào `.env` bằng:
+Mở `.env` và thay giá trị mẫu của `JWT_SECRET` bằng chuỗi do lệnh sau tạo ra.
 
 ```powershell
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-**3. Khởi động database và áp dụng các migration có sẵn:**
+Khởi động PostgreSQL và Redis, tạo Prisma Client, áp dụng migration và nạp dữ liệu mẫu.
 
 ```powershell
 docker compose up -d --wait
-docker compose ps
 npm.cmd run db:generate
-node --env-file-if-exists=.env node_modules/prisma/build/index.js migrate deploy --schema apps/api/prisma/schema.prisma
-```
-
-Hai dịch vụ `postgres` và `redis` cần ở trạng thái `healthy`. `db:generate` tạo Prisma Client; `migrate deploy` áp dụng các migration đã lưu trong repo, gồm dữ liệu phiếu in. Chỉ dùng `npm.cmd run db:migrate` khi phát triển thay đổi schema và cần tạo migration mới.
-
-**4. Tạo dữ liệu demo, chỉ khi thiết lập database mới:**
-
-```powershell
+npm.cmd run db:deploy
 npm.cmd run db:seed
-```
-
-Seed tạo/cập nhật nhóm món, món, bàn và ba tài khoản mẫu bên dưới. Không chạy lại seed trên dữ liệu đang sử dụng nếu muốn giữ các thay đổi thực đơn và tài khoản.
-
-**5. Chạy web:**
-
-```powershell
 npm.cmd run dev
 ```
 
-Sau đó mở http://localhost:5173/menu. Trên macOS/Linux dùng `npm` thay `npm.cmd`, dùng đường dẫn repo của bạn và `cp .env.example .env` khi chưa có `.env`. Nếu đã có PostgreSQL/Redis riêng, cấu hình hai URL tương ứng trong `.env` và bỏ bước Docker.
+Chỉ chạy `db:seed` khi thiết lập cơ sở dữ liệu mới. Lệnh này tạo dữ liệu demo và có thể cập nhật món, bàn và tài khoản mẫu đã tồn tại.
 
-## Địa chỉ và tài khoản demo
-
-| Khu vực | Địa chỉ | Tài khoản mẫu / mật khẩu |
+| Khu vực | Địa chỉ | Tài khoản demo |
 | --- | --- | --- |
-| Khách | http://localhost:5173/menu?qr=QR-B01 | Không cần đăng nhập |
-| Đăng nhập nhân viên | http://localhost:5173/login | Chuyển đến khu vực đúng vai trò sau đăng nhập |
-| Phục vụ POS | http://localhost:5173/pos | `server` / `Server@123` |
-| Pha chế KDS | http://localhost:5173/kds | `barista` / `Barista@123` |
-| Quản lý | http://localhost:5173/admin | `manager` / `Manager@123` |
+| Thực đơn khách | [localhost:5173/menu](http://localhost:5173/menu) | Không cần đăng nhập |
+| Đăng nhập nhân viên | [localhost:5173/login](http://localhost:5173/login) | Chuyển trang theo vai trò |
+| POS phục vụ | [localhost:5173/pos](http://localhost:5173/pos) | `server` / `Server@123` |
+| KDS pha chế | [localhost:5173/kds](http://localhost:5173/kds) | `barista` / `Barista@123` |
+| Quản trị | [localhost:5173/admin](http://localhost:5173/admin) | `manager` / `Manager@123` |
 
-Dùng các tab riêng và để tắt ghi nhớ nếu đăng nhập nhiều vai trò. Token nhân viên mặc định lưu trong `sessionStorage` theo tab; bật ghi nhớ lưu token/user trong `localStorage` và dùng chung giữa các tab. Khách lưu thông tin sở hữu yêu cầu/lượt theo mã QR trong `localStorage` để khôi phục sau khi tải lại trang. `/menu` hỗ trợ xem thực đơn và chọn bàn; quét QR mở trực tiếp đúng bàn.
+## Routes và dữ liệu kiểm thử
 
-Đặt `JWT_SECRET` thành chuỗi ngẫu nhiên ổn định; có thể tạo bằng `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Phiên đăng nhập có hạn 12 giờ, hoặc 7 ngày khi bật ghi nhớ, và được kiểm tra lại trong cơ sở dữ liệu trên mỗi request. Đăng xuất, khóa tài khoản, đổi vai trò hoặc mật khẩu sẽ thu hồi phiên. Không cấu hình secret trong development sẽ tạo secret tạm, làm token cũ mất hiệu lực sau khi khởi động lại API.
+| URL mở trực tiếp | Vai trò | Thao tác và API chính | Điều kiện dữ liệu |
+| --- | --- | --- | --- |
+| [/](http://localhost:5173/) hoặc [/menu](http://localhost:5173/menu) | Công khai | Xem thực đơn (`GET /api/menu`, `GET /api/tables`) | Seed có danh mục và bàn đang hoạt động |
+| [/menu?qr=QR-B01](http://localhost:5173/menu?qr=QR-B01) | Khách tại bàn | `GET /api/tables/QR-B01/access`, `POST /api/orders`, `GET /api/order-requests/:id`, `GET /api/orders/:orderId`, `POST /api/orders/:orderId/items` | Seed có `QR-B01`. Khách nhận mã yêu cầu và token từ API đặt món, nhận mã đơn và token lượt khi phục vụ duyệt |
+| [/login](http://localhost:5173/login) | Nhân viên | `POST /api/auth/login`, `GET /api/auth/me` | Dùng tài khoản demo ở bảng trên |
+| [/login?next=%2Fpos](http://localhost:5173/login?next=%2Fpos) | SERVER | Đăng nhập, quay lại POS khi tài khoản có quyền | Tham số `next` nhận URL nội bộ thuộc `/pos`, `/kds`, `/admin`. Vai trò khác về trang mặc định |
+| [/pos](http://localhost:5173/pos) | SERVER | `GET /api/service/pos/overview`, `POST /api/orders/:requestId/approve`, `POST /api/order-items/:itemId/served`, `POST /api/orders/:orderId/invoices`, `POST /api/invoices/:invoiceId/confirm` | Khách gửi yêu cầu tại bàn trước. Lấy ID yêu cầu từ POS. Duyệt để nhận đơn, dòng món và ID lượt. Chốt để nhận ID hóa đơn |
+| [/kds](http://localhost:5173/kds) | BARISTA | `GET /api/service/kds/queue`, `PATCH /api/order-items/:itemId/status`, báo món hết | Phục vụ duyệt yêu cầu trước để món chính thức xuất hiện. ID dòng món lấy từ hàng đợi |
+| [/admin](http://localhost:5173/admin) | MANAGER | `GET /api/admin/menu-items`, `GET /api/admin/tables`, `GET /api/admin/accounts`, `GET /api/reports/orders`, `GET /api/reports/revenue` | Seed có danh mục, bàn, tài khoản. Tạo đơn qua luồng khách/POS để tìm mã và xem chi tiết bằng `GET /api/reports/orders/:orderId` |
+| [/route-khong-ton-tai](http://localhost:5173/route-khong-ton-tai) | Mọi người | Màn không tìm thấy trang, liên kết về thực đơn | Không cần dữ liệu |
 
-Nếu không có `DATABASE_URL`, API `service` vẫn có thể chạy trong bộ nhớ cho phát triển riêng mô-đun. Để sử dụng giao diện, đăng nhập, quản trị và thanh toán đầy đủ phải cấu hình PostgreSQL và chạy migration/seed. Khi đã cấu hình PostgreSQL, lỗi kết nối được trả về; API không tự chuyển dữ liệu đơn sang bộ nhớ.
+Chi tiết đơn và hóa đơn mở trong giao diện POS hoặc Quản trị với ID thực tế từ các response nêu trên. Khi mở khu vực bảo vệ chưa có phiên, ứng dụng chuyển đến `/login?next=...` và sau đăng nhập quay lại đúng URL nếu vai trò được phép. Khi phiên hết hạn hoặc bị thu hồi, ứng dụng xóa phiên cũ và hiển thị thông báo đăng nhập lại. Tài khoản sai quyền có đường quay về khu vực của mình.
 
-## Khi cập nhật code và khi dừng ứng dụng
+Thông tin phiên và dữ liệu hiển thị của khu vực nhân viên được khôi phục theo tài khoản hiện hành. Mã retry và tham chiếu của giao dịch thu tiền chưa rõ kết quả được giữ theo ID nhân viên để cùng tài khoản có thể đối chiếu an toàn sau khi đăng nhập lại.
 
-Sau khi nhận code mới, dừng dev server bằng **Ctrl+C** rồi chạy tại thư mục gốc:
-
-```powershell
-npm.cmd ci
-npm.cmd run db:generate
-node --env-file-if-exists=.env node_modules/prisma/build/index.js migrate deploy --schema apps/api/prisma/schema.prisma
-npm.cmd run dev
-```
-
-Giữ Docker và database hoạt động trong quá trình cập nhật. Giữ nguyên `.env` và dữ liệu hiện có; không cần seed lại.
-
-Để dừng API và web, nhấn **Ctrl+C** tại terminal đang chạy `dev`. Nếu có câu hỏi kết thúc batch job, nhập `Y`. Muốn dừng thêm database/Redis:
-
-```powershell
-docker compose stop
-```
-
-Lần sau chạy lại `docker compose up -d --wait` và `npm.cmd run dev`. Dữ liệu PostgreSQL được giữ trong Docker volume.
-
-## Xử lý lỗi thường gặp khi chạy
-
-| Hiện tượng | Cách xử lý |
-| --- | --- |
-| `npm.ps1 cannot be loaded` | Dùng `npm.cmd` như các lệnh trong hướng dẫn; không cần đổi Execution Policy. |
-| Docker báo không kết nối được engine | Mở Docker Desktop, chờ engine sẵn sàng, chạy lại `docker compose ps`. |
-| `port is already allocated` khi mở PostgreSQL | Đổi `POSTGRES_PORT` và cổng trong `DATABASE_URL` cùng một giá trị, ví dụ `5433`, rồi chạy lại Compose. |
-| Prisma `P1001` / không kết nối database | Kiểm tra Docker, trạng thái `postgres` và cổng/tài khoản trong `DATABASE_URL` khớp cấu hình Compose. |
-| Thiếu bảng hoặc cột, ví dụ `Invoice.receipt` | Chạy `db:generate` và lệnh `migrate deploy` phía trên, sau đó khởi động lại dev server. |
-| Web hiện nhưng đăng nhập/thực đơn báo lỗi hoặc Vite báo proxy error | Kiểm tra log `[API]` trong terminal; API phải chạy và `.env` phải trỏ đúng PostgreSQL/Redis. |
-| `EADDRINUSE` cổng `3001`, hoặc Vite tự chuyển sang `5174` | Dừng phiên API/web cũ đang chạy ở terminal khác rồi khởi động lại. Dùng địa chỉ `Local` Vite in ra; cấu hình mặc định trong hướng dẫn là `5173`. |
-| Tài khoản mẫu không đăng nhập được | Tài khoản chỉ có sau seed trên database mới. Nếu tài khoản đã bị đổi mật khẩu hoặc khóa, dùng tài khoản quản lý hiện có để cập nhật. |
-
-Có thể kiểm tra API từ **một terminal khác**:
-
-```powershell
-Invoke-RestMethod 'http://127.0.0.1:3001/api/health'
-```
-
-Phản hồi `status: ok` cho biết API đang chạy; `persistence: postgresql` cho biết API được cấu hình dùng PostgreSQL. Đăng nhập và tải thực đơn thành công mới xác nhận được luồng truy cập dữ liệu.
-
-## Luồng nghiệm thu
-
-1. Khách mở QR bàn, chọn hai ly và gửi yêu cầu. POS nhận yêu cầu; KDS chưa thấy món.
-2. Phục vụ duyệt. Khách nhận quyền truy cập đúng lượt; KDS nhận món đã lưu PostgreSQL.
-3. Pha chế chọn **Bắt đầu pha** → **Pha xong**. POS chọn **Xác nhận giao**.
-4. Khi mọi món tính tiền đã giao, POS chọn **Thanh toán toàn bộ**. Một hóa đơn thu đủ, đóng lượt và trả bàn về `EMPTY`. Không thu từng phần.
-5. Quản lý xem tra cứu đơn, hóa đơn và doanh thu theo ngày Việt Nam. Tổng doanh thu tính theo thời điểm thu từng hóa đơn, số đơn hoàn tất theo thời điểm trả hết.
-6. Thử **Không thể phục vụ** kèm lý do: món `UNAVAILABLE` hết tính tiền ngay. Khách có thể hủy/chọn món thay thế trước khi lượt đóng. Nếu không còn món tính tiền, POS dùng **Đóng lượt không có món tính tiền**.
-
-POS chỉ xác nhận thành công sau khi API trả kết quả. Thu tiền dùng `Idempotency-Key`, giữ đơn giá trên dòng món và kiểm tra số lượng chưa trả. Không đóng lượt khi bàn còn yêu cầu chờ duyệt. Biên nhận duyệt/gọi thêm được lưu cùng giao dịch để chống tạo trùng sau khi khởi động lại API. Khách lượt cũ không xem được đơn lượt mới.
-
-Socket.IO kiểm tra JWT và phiên nhân viên khi kết nối, tham gia phòng và định kỳ trong kết nối đang mở. Khóa tài khoản/đăng xuất ngắt kết nối nhân viên; đóng lượt loại khách khỏi phòng của lượt đó. Client tham gia lại phòng và tải lại dữ liệu khi kết nối lại, đồng thời tải định kỳ khi mất realtime.
-
-Client chỉ lưu mã chống gửi trùng cho đặt món, gọi thêm, duyệt và thu tiền; không lưu request chứa mật khẩu. Mã được tạo cả trên HTTP qua mạng LAN. Lỗi mạng hoặc database tạm thời không làm mất phiên đăng nhập; chỉ phản hồi `401` xác nhận phiên không hợp lệ mới xóa phiên phía client.
-
-Khi duyệt gặp lỗi sau khi PostgreSQL đã lưu đơn, phục vụ có thể bấm duyệt lại để hoàn tất dọn yêu cầu chờ và phát cập nhật, không tạo thêm đơn hoặc token lượt. Request dùng UUID đầy đủ, không ghi đè quyền sở hữu khi trùng mã. Redis từ chối ghi sẽ được trả thành lỗi thay vì thông báo đã gửi thành công.
-
-Hóa đơn mới lưu dấu nội dung yêu cầu trong cùng transaction bằng bảng biên nhận hiện có, không cần migration mới. Gửi lại cùng key nhưng đổi nội dung sẽ bị chặn, kể cả sau khi đơn đã trả hết. Hóa đơn tạo trước cơ chế này chưa có dấu nội dung gốc sẽ trả `409` khi dùng lại key; hãy kiểm tra lịch sử hóa đơn để xác nhận khoản đã thu.
-
-## Quản trị và QR
-
-Giao diện G18 dùng nhận diện xanh cobalt và kem cho thực đơn, đăng nhập, POS, KDS và Admin. Khách có thể xem/tìm món tại `/menu`, quét QR hoặc chọn bàn; yêu cầu đầu vẫn cần nhân viên duyệt. Giỏ hàng hỗ trợ tách ly và ghi chú riêng từng ly. Nhân viên đăng nhập tại `/login` được đưa đến khu vực tương ứng với vai trò do API trả về. POS xem/in snapshot phiếu 80mm sau khi lượt đóng. Tổng thu ca POS tính theo nhân viên từ đầu phiên đăng nhập.
-
-Admin hỗ trợ thêm/sửa món, trạng thái bán, giá; cấu hình bàn/QR; cấp tài khoản, đổi vai trò và khóa/mở khóa; lọc đơn theo ngày/bàn/trạng thái; xem hóa đơn và doanh thu. Không xóa món đã có giao dịch, không ngừng dùng bàn đang có lượt mở và không tự khóa/hạ quyền tài khoản quản lý đang dùng.
-
-QR tải xuống trỏ đến địa chỉ đang mở Admin. Muốn thử bằng điện thoại cùng Wi-Fi, thay bước `npm.cmd run dev` bằng ba bước sau:
-
-```powershell
-# Terminal 1, tại thư mục gốc:
-npm.cmd run build -w @cafe/contracts
-npm.cmd run dev -w @cafe/api
-```
-
-```powershell
-# Terminal 2, cũng tại thư mục gốc:
-npm.cmd run dev -w @cafe/web -- --host 0.0.0.0
-```
-
-Mở địa chỉ `Network` do Vite in ra trên điện thoại, ví dụ `http://192.168.1.10:5173/menu`. Mở Admin bằng chính địa chỉ LAN đó trên máy tính rồi tải QR để mã trỏ đúng địa chỉ điện thoại truy cập được. Nếu Windows hỏi quyền firewall, cho phép kết nối trên mạng riêng đang dùng. API có thể giữ `127.0.0.1` vì Vite chuyển tiếp REST/Socket.IO. Dừng phiên `dev` cũ trước khi chuyển sang cách chạy hai terminal này để tránh trùng cổng.
-
-## Kiểm tra
-
-```powershell
-npm.cmd run db:generate
-npm.cmd run typecheck
-npm.cmd run build
-npm.cmd test
-npm.cmd run test:integration
-```
-
-`test:integration` dựng PostgreSQL 16 riêng bằng `embedded-postgres`, áp dụng toàn bộ migration và seed rồi kiểm tra API/Socket.IO thật. Không dùng hay xóa cơ sở dữ liệu trong `.env`. Dữ liệu test nằm trong `.test-data/`, các tiến trình test được dừng khi hoàn tất. Mặc định yêu cầu chờ duyệt dùng bộ nhớ trong kiểm thử; để kiểm tra Redis thật, đặt `REDIS_TEST_BINARY` đến executable `redis-server` trước khi chạy. Runner tạo cổng Redis riêng và tắt persistence.
-
-```powershell
-# Nếu có executable Redis tại máy:
-$env:REDIS_TEST_BINARY = 'C:/tools/redis/redis-server.exe'
-npm.cmd run test:integration
-
-# Cài trình duyệt kiểm thử một lần:
-$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $pwd '.test-data/browsers'
-npx.cmd playwright install chromium
-npm.cmd run test:e2e
-```
-
-`test:e2e` dựng database riêng, chạy bộ integration rồi mở Chromium headless để kiểm tra khách/POS/KDS/Admin, mất kết nối, thanh toán toàn bộ, QR, phân quyền, biểu mẫu và báo món không phục vụ được. Bộ frontend integration kiểm tra thêm tìm/chọn bàn, tách ly/ghi chú, gửi lại sau lỗi mạng, đăng nhập ghi nhớ, bàn phím trong hộp thoại và chiều rộng 320/768/1024/1440px. Screenshot và trace khi lỗi nằm trong `test-results/`; ảnh giao diện tích hợp có tiền tố `integrated-`. Trên Linux, chạy embedded PostgreSQL bằng tài khoản thường.
-
-## Chạy bản build
-
-Dùng terminal mới, dừng dev server trước đó và giữ PostgreSQL/Redis hoạt động. Bản này phục vụ API và frontend cùng cổng `3001`, không cần Vite:
+Kiểm bản build cùng origin bằng các lệnh sau sau khi PostgreSQL, Redis, migration và seed đã sẵn sàng. Đổi cổng theo cấu hình nếu cần.
 
 ```powershell
 npm.cmd run build
-$env:NODE_ENV = 'production'
-$env:WEB_ORIGIN = 'http://localhost:3001'
+$env:SERVE_WEB = 'true'
 npm.cmd start
 ```
 
-Mở **http://localhost:3001/menu** hoặc **http://localhost:3001/login**. Khi quay lại chạy dev, mở terminal mới để không giữ các biến `NODE_ENV`/`WEB_ORIGIN` vừa đặt.
+Mở `http://localhost:3001/menu` hoặc các route trong bảng trên bằng cổng API `3001`. Express phục vụ frontend đã build và API cùng origin.
 
-Production yêu cầu `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` ít nhất 32 ký tự và `WEB_ORIGIN` đúng origin công khai. API phục vụ cả frontend trong `apps/web/dist`, hỗ trợ các đường dẫn `/menu`, `/login`, `/pos`, `/kds`, `/admin`. `API_HOST` mặc định `127.0.0.1`; đặt phù hợp nếu chạy trong container hoặc qua reverse proxy. Dùng HTTPS khi triển khai trên Internet và thay mật khẩu tài khoản mẫu. Không bật header nhân viên development trên môi trường vận hành: production luôn bỏ qua `x-staff-role`.
+## Chạy lại hoặc cập nhật
 
-## Tài liệu
+Để chạy lại, mở Docker rồi chạy `docker compose up -d --wait` và `npm.cmd run dev`.
 
-- [Phân công và checklist hoàn thiện](docs/PHAN-CONG-HOAN-THIEN-APP.md)
-- [Báo cáo PA03](docs/pa03/BAO-CAO-PA03.md)
-- [API và quy tắc tích hợp](docs/API.md)
-- [Backend handoff và chuyển đổi quy tắc thanh toán](docs/BACKEND-HANDOFF.md)
-- [Kết quả kiểm tra](docs/KIEM-THU-HOAN-THIEN.md)
+Sau khi nhận mã mới, dừng `dev` bằng **Ctrl+C** và chạy `npm.cmd ci`, `npm.cmd run db:generate`, `npm.cmd run db:deploy`, rồi `npm.cmd run dev`.
+
+Nếu muốn dừng PostgreSQL và Redis, dùng `docker compose stop`. Dữ liệu PostgreSQL được lưu trong Docker volume.
+
+## Khi gặp lỗi
+
+- Docker chưa kết nối được. Mở Docker Desktop, đợi Docker sẵn sàng rồi thử lại. Kiểm tra hai dịch vụ bằng `docker compose ps`.
+- Cổng PostgreSQL `5432` đang được dùng. Trong `.env`, đổi cả `POSTGRES_PORT` và cổng trong `DATABASE_URL` sang cùng một giá trị, ví dụ `5433`. Với Redis, cập nhật tương tự `REDIS_PORT` và `REDIS_URL`.
+- Web mở được nhưng không tải thực đơn hoặc không đăng nhập được. Kiểm tra log API, trạng thái PostgreSQL/Redis và kiểm tra API tại [localhost:3001/api/health](http://localhost:3001/api/health). Với cơ sở dữ liệu mới, xác nhận đã chạy migration và seed thành công.
+- Vite báo cổng `5173` đang được dùng. Dùng địa chỉ `Local` in trong terminal, hoặc dừng tiến trình cũ để dùng lại cổng `5173`.

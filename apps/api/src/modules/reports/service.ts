@@ -88,6 +88,14 @@ export class ReportsService {
   public async getOrdersReport(
     query: OrdersReportQuery,
   ): Promise<OrdersReportResponse> {
+    const orderId = query.orderId?.trim();
+    if (query.orderId !== undefined && (!orderId || orderId.length > 200))
+      throw new ServiceError(
+        400,
+        'VALIDATION_ERROR',
+        'Mã đơn hàng phải từ 1 đến 200 ký tự.',
+        { orderId: 'Mã đơn hàng không hợp lệ.' },
+      );
     const fromRaw = query.from?.trim() || undefined;
     const toRaw = query.to?.trim() || undefined;
     const tableId = query.tableId?.trim() || undefined;
@@ -140,6 +148,7 @@ export class ReportsService {
       : undefined;
 
     const filter = {
+      orderId,
       fromUtc,
       toExclusiveUtc,
       tableId,

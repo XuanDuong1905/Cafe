@@ -107,8 +107,7 @@ export interface ServiceTransaction {
 
 /**
  * Persistence contract for the `service` module.
- * Aligns with TV3's conceptual EER (`docs/pa03/02-mo-hinh-quan-niem/`) and
- * provides a drop-in seam for TV2's official Prisma migration (`apps/api/prisma/`).
+ * The Prisma schema and migrations live in `apps/api/prisma/`.
  */
 export interface ServiceRepository {
   getReceipt(

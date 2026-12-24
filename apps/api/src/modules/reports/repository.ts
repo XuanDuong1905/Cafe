@@ -4,8 +4,10 @@ import type {
   OrderDetailResponse,
   RevenueOrderDto,
 } from '@cafe/contracts';
+import { formatOrderCode } from '@cafe/contracts';
 
 export interface OrdersReportFilter {
+  orderId?: string;
   fromUtc?: Date;
   toExclusiveUtc?: Date;
   tableId?: string;
@@ -89,6 +91,8 @@ export class InMemoryReportsRepository implements ReportsRepository {
 
   private filterOrders(filter: OrdersReportFilter): OrderReportRowDto[] {
     return this.orders.filter((order) => {
+      if (filter.orderId && order.id !== filter.orderId && formatOrderCode(order.id) !== filter.orderId)
+        return false;
       if (filter.tableId && order.tableId !== filter.tableId) {
         return false;
       }

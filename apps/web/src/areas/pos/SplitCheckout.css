@@ -1,69 +1,194 @@
 .pos-split-checkout {
-  margin-block: 0.5rem;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  background: var(--bg-paper);
+  margin-block: 0;
+  border: 0;
+  border-radius: 20px;
+  background: #ffffff;
   overflow-wrap: anywhere;
+  transition: box-shadow 180ms ease;
+}
+
+.pos-split-checkout[open] {
+  box-shadow: 0 8px 24px rgba(17, 17, 17, 0.05);
 }
 
 .pos-split-checkout summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   min-block-size: 44px;
-  align-content: center;
-  padding-inline: 0.75rem;
+  padding: 0 16px;
+  font-size: 0.875rem;
   font-weight: 700;
+  color: #111111;
   cursor: pointer;
+  border-radius: 20px;
+  transition: background-color 160ms ease;
+}
+
+.pos-split-checkout summary::-webkit-details-marker {
+  display: none;
+}
+
+.pos-split-checkout summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid #6e6e73;
+  border-bottom: 2px solid #6e6e73;
+  transform: rotate(45deg) translateY(-1px);
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 160ms ease;
+  flex-shrink: 0;
+}
+
+.pos-split-checkout[open] summary::after {
+  transform: rotate(-135deg) translateY(-2px);
+  border-color: #111111;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pos-split-checkout summary:hover {
+    background: #fafafa;
+  }
 }
 
 .pos-split-checkout fieldset {
   min-inline-size: 0;
   border: 0;
   margin: 0;
-  padding: 0 0.75rem 0.75rem;
+  padding: 2px 14px 14px;
+  display: grid;
+  gap: 10px;
+  animation: pos-expand 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 .pos-split-checkout > p {
-  margin: 0 0.75rem 0.75rem;
+  margin: 0 16px 14px;
+  font-size: 0.8125rem;
+  color: #6e6e73;
+  animation: pos-expand 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.pos-split-checkout fieldset > p {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #6e6e73;
+  line-height: 1.45;
+}
+
+.pos-split-checkout fieldset > p[role='status'] {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f5f5f7;
+  color: #3c3c43;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.pos-split-checkout fieldset > p[role='status'] b {
+  color: #111111;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-split-checkout fieldset > p[role='alert'] {
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: #fde4e1;
+  color: #a1271a;
+  font-weight: 600;
 }
 
 .pos-split-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 5rem;
   align-items: center;
-  column-gap: 0.75rem;
-  margin-block: 0.5rem;
+  column-gap: 10px;
+  row-gap: 4px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f5f5f7;
+  margin-block: 0;
+}
+
+.pos-split-row label {
+  font-size: 0.84375rem;
+  font-weight: 600;
+  color: #111111;
+  line-height: 1.35;
 }
 
 .pos-split-row input {
   min-inline-size: 0;
   inline-size: 100%;
   min-block-size: 44px;
-  padding: 0 0.5rem;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-xs);
-  background: var(--bg-surface);
-  color: var(--ink-strong);
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #111111;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px transparent;
+  transition: box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.pos-split-row input:focus {
+  box-shadow: 0 0 0 2px #111111;
+  outline: none;
+}
+
+.pos-split-row input[aria-invalid='true'] {
+  background: #fdf1ef;
+  box-shadow: 0 0 0 2px #a1271a;
 }
 
 .pos-split-row small {
   grid-column: 1 / -1;
+  font-size: 0.78125rem;
+  color: #6e6e73;
+  font-variant-numeric: tabular-nums;
 }
 
 .pos-split-row input[aria-invalid='true'] + small {
-  color: var(--status-red);
+  color: #a1271a;
+  font-weight: 600;
 }
 
 .pos-split-checkout button {
   min-block-size: 44px;
+  width: 100%;
+  background: #f2f2f3;
 }
 
 .pos-pending-lines {
   margin: 0;
-  padding-inline-start: 1.25rem;
+  padding: 12px 14px 12px 28px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 0;
+  list-style: disc;
+  display: grid;
+  gap: 5px;
   overflow-wrap: anywhere;
-  font-size: 0.875rem;
+  font-size: 0.84375rem;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
+  animation: pos-enter 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 .pos-cancel-form {
   display: grid;
   gap: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 0;
+  animation: pos-expand 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }

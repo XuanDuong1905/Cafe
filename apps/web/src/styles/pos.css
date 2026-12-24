@@ -1,0 +1,1331 @@
+/* G18. CAFÉ Minimalist Monochrome POS Workspace
+ * Borderless tonal layering matching MyUIGalery (white canvas -> #f5f5f7 panels -> #ffffff inner cards)
+ * Scoped to .live-pos, .app-root:has(.live-pos), .pos-reject-dialog & .receipt-dialog.
+ */
+
+/* ==================== GLOBAL TOPBAR HARMONY ON /pos ==================== */
+html:has(.live-pos),
+body:has(.live-pos),
+.app-root:has(.live-pos) {
+  background: #ffffff;
+}
+
+.app-root:has(.live-pos) .topbar {
+  background: rgba(255, 255, 255, 0.92);
+  border-bottom: 0;
+  color: #111111;
+}
+
+.app-root:has(.live-pos) .topbar-inner {
+  max-width: 1360px;
+}
+
+.app-root:has(.live-pos) .brand,
+.app-root:has(.live-pos) .brand-title,
+.app-root:has(.live-pos) .staff-name {
+  color: #111111;
+}
+
+.app-root:has(.live-pos) .staff-role {
+  color: #6e6e73;
+}
+
+.app-root:has(.live-pos) .nav-tab {
+  border-radius: 9999px;
+  color: #55555b;
+  transition: background-color 160ms ease, color 160ms ease, transform 120ms ease;
+}
+
+.app-root:has(.live-pos) .nav-tab:hover:not(.active) {
+  background: #f2f2f3;
+  color: #111111;
+}
+
+.app-root:has(.live-pos) .nav-tab.active {
+  background: #111111;
+  color: #ffffff;
+}
+
+.app-root:has(.live-pos) .topbar-login-btn {
+  border-radius: 9999px;
+  border: 0;
+  background: #f2f2f3;
+  color: #111111;
+}
+
+.app-root:has(.live-pos) .topbar-login-btn:hover {
+  background: #111111;
+  color: #ffffff;
+}
+
+.app-root:has(.live-pos) :where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid #111111;
+  outline-offset: 2px;
+}
+
+/* ==================== MOTION KEYFRAMES (FROM MYUIGALERY) ==================== */
+@keyframes pos-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pos-expand {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pos-rise {
+  from {
+    transform: translateY(108%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes pos-pop {
+  50% {
+    transform: scale(1.24);
+  }
+}
+
+@keyframes pos-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(52, 199, 89, 0.45);
+  }
+  65% {
+    box-shadow: 0 0 0 6px rgba(52, 199, 89, 0);
+  }
+}
+
+@keyframes pos-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes pos-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pos-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pos-sheet {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes pos-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ==================== WORKSPACE TOKENS & UTILITIES ==================== */
+.live-pos {
+  --pos-bg: #ffffff;
+  --pos-surface: #f5f5f7;
+  --pos-soft: #f2f2f3;
+  --pos-soft-hover: #e5e5ea;
+  --pos-ink: #111111;
+  --pos-ink-hover: #2c2c2e;
+  --pos-body: #3c3c43;
+  --pos-muted: #6e6e73;
+  --pos-subtle: #8e8e93;
+
+  background: var(--pos-bg);
+  color: var(--pos-ink);
+}
+
+.live-pos .pos-rise {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 2px;
+}
+
+.live-pos .pos-rise-inner {
+  display: block;
+  animation: pos-rise 680ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.live-pos .pos-pop {
+  animation: pos-pop 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.live-pos .pos-shimmer {
+  background: linear-gradient(100deg, #ececef 30%, #f7f7f8 50%, #ececef 70%) 0 0 /
+    200% 100%;
+  animation: pos-shimmer 1.2s linear infinite;
+}
+
+/* ==================== OPERATIONAL SUB-HEADER BAR ==================== */
+.live-pos .pos-bar {
+  background: var(--pos-bg);
+  border-bottom: 0;
+}
+
+.live-pos .pos-bar-inner {
+  max-width: 1360px;
+  padding: 12px 24px 8px;
+  gap: 14px;
+}
+
+.live-pos .pos-bar-tabs {
+  gap: 14px;
+}
+
+.live-pos .pos-bar-heading {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--pos-ink);
+  margin: 0;
+  line-height: 1.2;
+}
+
+.live-pos .pos-filter-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9999px;
+  background: var(--pos-soft);
+  max-width: 100%;
+}
+
+.live-pos .pos-bar-tab {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: 0;
+  background: transparent;
+  color: var(--pos-body);
+  font-size: 0.84375rem;
+  font-weight: 600;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease,
+    transform 120ms ease;
+}
+
+.live-pos .pos-bar-tab:hover:not(.active) {
+  background: rgba(17, 17, 17, 0.06);
+  color: var(--pos-ink);
+}
+
+.live-pos .pos-bar-tab.active {
+  background: var(--pos-ink);
+  border: 0;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(17, 17, 17, 0.16);
+}
+
+.live-pos .pos-bar-tab:active {
+  transform: scale(0.96);
+}
+
+.live-pos .pos-bar-count {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 9999px;
+  background: rgba(17, 17, 17, 0.08);
+  color: var(--pos-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.live-pos .pos-bar-tab.active .pos-bar-count {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.live-pos .pos-bar-meta {
+  gap: 10px;
+}
+
+.live-pos .pos-live-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 9999px;
+  background: #e6f5ea;
+  color: #1f6b37;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.live-pos .pos-live-label.pending {
+  background: #fff1d6;
+  color: #7a4f00;
+}
+
+.live-pos .pos-dot.green {
+  background: #34c759;
+}
+
+.live-pos .pos-dot.green.is-pulse {
+  animation: pos-pulse 2.2s ease-out infinite;
+}
+
+.live-pos .pos-dot.amber {
+  background: #f5a524;
+}
+
+.live-pos .pos-shift-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  background: var(--pos-surface);
+  color: var(--pos-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.live-pos .pos-shift-chip strong {
+  color: var(--pos-ink);
+  font-weight: 800;
+  font-size: 0.875rem;
+}
+
+/* ==================== LOADING SKELETON ==================== */
+.live-pos .pos-loading-shell {
+  max-width: 1360px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.live-pos .pos-loading {
+  max-width: 1360px;
+  margin: 18px auto 0;
+  padding: 0 24px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--pos-muted);
+}
+
+.live-pos .pos-skeleton-grid {
+  padding-top: 14px;
+}
+
+.live-pos .pos-skeleton-bar {
+  height: 52px;
+  border-radius: 20px;
+}
+
+.live-pos .pos-skeleton-tile {
+  height: 126px;
+  border-radius: 24px;
+  animation:
+    pos-shimmer 1.2s linear infinite,
+    pos-enter 400ms ease-out both;
+  animation-delay: 0ms, var(--d, 0ms);
+}
+
+.live-pos .pos-skeleton-slip {
+  height: 440px;
+  border-radius: 28px;
+}
+
+/* ==================== 2-PANE REGISTER LAYOUT ==================== */
+.live-pos .pos-split {
+  max-width: 1360px;
+  padding: 18px 24px 48px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 24px;
+}
+
+.live-pos .pos-split.ready-only {
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+}
+
+.live-pos .pos-floor {
+  gap: 22px;
+}
+
+/* ==================== TOASTS & NOTICES ==================== */
+.live-pos .notice,
+.live-pos .pos-toast {
+  border-radius: 20px;
+  border: 0;
+  padding: 13px 16px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  animation: pos-toast-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.live-pos .pos-toast:not(.error),
+.live-pos .notice.success {
+  background: #e6f5ea;
+  color: #1f6b37;
+}
+
+.live-pos .pos-toast.error,
+.live-pos .notice.error {
+  background: #fde4e1;
+  color: #a1271a;
+}
+
+.live-pos .notice.amber {
+  background: #fff4df;
+  color: #7a4f00;
+}
+
+.live-pos .notice p {
+  margin: 0;
+}
+
+/* ==================== BORDERLESS PILL BUTTONS ==================== */
+.live-pos .pos-btn,
+.pos-reject-dialog .pos-btn,
+.receipt-dialog .pos-btn {
+  border-radius: 9999px;
+  font-weight: 600;
+  border: 0;
+  min-height: 40px;
+  padding: 0 16px;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease,
+    transform 120ms ease;
+}
+
+.live-pos .pos-btn.sm,
+.pos-reject-dialog .pos-btn.sm,
+.receipt-dialog .pos-btn.sm {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 0.8125rem;
+}
+
+.live-pos .pos-btn.lg,
+.pos-reject-dialog .pos-btn.lg,
+.receipt-dialog .pos-btn.lg {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 0.9rem;
+}
+
+.live-pos .pos-btn.primary,
+.pos-reject-dialog .pos-btn.primary,
+.receipt-dialog .pos-btn.primary {
+  background: #111111;
+  color: #ffffff;
+}
+
+.live-pos .pos-btn.secondary,
+.pos-reject-dialog .pos-btn.secondary,
+.receipt-dialog .pos-btn.secondary {
+  background: #f2f2f3;
+  color: #111111;
+}
+
+.live-pos .pos-slip .pos-btn.secondary,
+.live-pos .pos-queue-row .pos-btn.secondary,
+.receipt-dialog .pos-btn.secondary {
+  background: #ffffff;
+  color: #111111;
+}
+
+.live-pos .pos-slip .pos-split-checkout .pos-btn.secondary,
+.live-pos .pos-slip .pos-cancel-form .pos-btn.secondary {
+  background: #f2f2f3;
+  color: #111111;
+}
+
+.live-pos .pos-btn:active:not(:disabled),
+.pos-reject-dialog .pos-btn:active:not(:disabled),
+.receipt-dialog .pos-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .live-pos .pos-btn.primary:hover:not(:disabled),
+  .pos-reject-dialog .pos-btn.primary:hover:not(:disabled),
+  .receipt-dialog .pos-btn.primary:hover:not(:disabled) {
+    background: #2c2c2e;
+    color: #ffffff;
+  }
+
+  .live-pos .pos-btn.secondary:hover:not(:disabled),
+  .pos-reject-dialog .pos-btn.secondary:hover:not(:disabled),
+  .receipt-dialog .pos-btn.secondary:hover:not(:disabled) {
+    background: #e5e5ea;
+    color: #111111;
+  }
+}
+
+/* ==================== FLOOR SECTIONS & PENDING QUEUE ==================== */
+.live-pos .pos-section-inline {
+  padding: 15px 20px;
+  border-radius: 22px;
+  border: 0;
+  background: var(--pos-surface);
+  animation: pos-enter 360ms ease-out both;
+}
+
+.live-pos .pos-section-inline h2 {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--pos-ink);
+}
+
+.live-pos .pos-section-inline p {
+  color: var(--pos-muted);
+}
+
+.live-pos .pos-section {
+  gap: 12px;
+}
+
+.live-pos .pos-section-head {
+  padding-bottom: 2px;
+  border-bottom: 0;
+  align-items: center;
+}
+
+.live-pos .pos-section-head h2 {
+  font-size: 1.0625rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--pos-ink);
+}
+
+.live-pos .pos-section-count {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  background: var(--pos-soft);
+  color: var(--pos-body);
+  font-size: 0.78125rem;
+  font-weight: 700;
+}
+
+.live-pos .pos-queue-list {
+  gap: 12px;
+}
+
+.live-pos .pos-queue-row {
+  padding: 16px 18px;
+  border-radius: 22px;
+  border: 0;
+  background: #fff5df;
+  align-items: center;
+  gap: 14px;
+  animation: pos-enter 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: var(--d, 0ms);
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 200ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .live-pos .pos-queue-row:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 26px rgba(122, 79, 0, 0.08);
+  }
+}
+
+.live-pos .pos-table-code.amber {
+  min-width: 48px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 0;
+  background: #ffffff;
+  color: #7a4f00;
+  font-weight: 800;
+}
+
+.live-pos .pos-queue-info strong {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--pos-ink);
+}
+
+.live-pos .pos-queue-info span {
+  color: #8a5a00;
+  font-size: 0.8125rem;
+}
+
+/* ==================== BORDERLESS ACTIVE TABLE TILES ==================== */
+.live-pos .pos-table-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
+  gap: 12px;
+}
+
+.live-pos .pos-table-tile {
+  padding: 16px 18px;
+  border-radius: 24px;
+  border: 0;
+  background: var(--pos-surface);
+  color: var(--pos-ink);
+  gap: 10px;
+  box-shadow: none;
+  animation: pos-enter 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: var(--d, 0ms);
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 220ms ease,
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
+.live-pos .pos-table-tile:active {
+  transform: scale(0.98);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .live-pos .pos-table-tile:not(.selected):hover {
+    background: #ffffff;
+    transform: translateY(-2px);
+    box-shadow: 0 12px 30px rgba(17, 17, 17, 0.08);
+  }
+}
+
+.live-pos .pos-table-tile.selected {
+  background: #111111;
+  border: 0;
+  color: #ffffff;
+  box-shadow: 0 14px 32px rgba(17, 17, 17, 0.16);
+}
+
+.live-pos .pos-tile-name {
+  font-size: 1.0625rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: inherit;
+}
+
+.live-pos .pos-tile-state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: var(--pos-body);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.live-pos .pos-tile-state.ready {
+  background: #dff3e4;
+  color: #1f6b37;
+}
+
+.live-pos .pos-tile-state.pending {
+  background: #fff1d6;
+  color: #7a4f00;
+}
+
+.live-pos .pos-table-tile.selected .pos-tile-state:not(.ready):not(.pending) {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.live-pos .pos-tile-meta {
+  color: var(--pos-muted);
+  font-size: 0.8125rem;
+}
+
+.live-pos .pos-table-tile.selected .pos-tile-meta {
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.live-pos .pos-tile-progress {
+  height: 4px;
+  width: 100%;
+  border-radius: 9999px;
+  background: rgba(17, 17, 17, 0.08);
+  overflow: hidden;
+}
+
+.live-pos .pos-table-tile.selected .pos-tile-progress {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.live-pos .pos-tile-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 9999px;
+  background: #111111;
+  transition: width 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.live-pos .pos-tile-progress-fill.is-ready {
+  background: #34c759;
+}
+
+.live-pos .pos-table-tile.selected .pos-tile-progress-fill:not(.is-ready) {
+  background: #ffffff;
+}
+
+.live-pos .pos-tile-foot {
+  padding-top: 8px;
+  border-top: 0;
+}
+
+.live-pos .pos-tile-foot code {
+  color: var(--pos-subtle);
+}
+
+.live-pos .pos-table-tile.selected .pos-tile-foot code {
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.live-pos .pos-tile-foot strong {
+  font-size: 1rem;
+  font-weight: 800;
+  color: inherit;
+}
+
+.live-pos .pos-empty {
+  padding: 28px 18px;
+  border-radius: 24px;
+  border: 0;
+  background: var(--pos-surface);
+  color: var(--pos-muted);
+}
+
+.live-pos .pos-slip > .pos-empty {
+  border: 0;
+  background: transparent;
+  padding: 40px 16px;
+}
+
+/* ==================== RIGHT REGISTER SLIP ==================== */
+.live-pos .pos-slip {
+  top: calc(var(--topbar-height) + 18px);
+  background: var(--pos-surface);
+  border: 0;
+  border-radius: 28px;
+  padding: 20px;
+  box-shadow: none;
+  gap: 0;
+}
+
+.live-pos .pos-slip-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  animation: pos-enter 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.live-pos .pos-slip-head {
+  padding-bottom: 4px;
+  border-bottom: 0;
+}
+
+.live-pos .pos-slip-head h2 {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--pos-ink);
+}
+
+.live-pos .pos-slip-sub {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  color: var(--pos-muted);
+}
+
+.live-pos .pos-slip-state-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: var(--pos-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.live-pos .pos-slip-state-badge.is-pending {
+  background: #fff1d6;
+  color: #7a4f00;
+}
+
+.live-pos .pos-slip-time {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: var(--pos-muted);
+  font-size: 0.78125rem;
+  font-weight: 600;
+}
+
+/* Order Line Cards inside Slip */
+.live-pos .pos-slip-lines {
+  display: grid;
+  gap: 8px;
+}
+
+.live-pos .pos-slip-line {
+  padding: 13px 14px;
+  border-radius: 18px;
+  border: 0;
+  background: #ffffff;
+  align-items: center;
+  gap: 11px;
+  animation: pos-enter 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: var(--d, 0ms);
+  transition: box-shadow 180ms ease;
+}
+
+.live-pos .pos-slip-line:last-child {
+  border-bottom: 0;
+}
+
+.live-pos .pos-slip-line.is-ready {
+  box-shadow: 0 6px 20px rgba(31, 107, 55, 0.08);
+}
+
+.live-pos .pos-slip-qty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: var(--pos-soft);
+  color: var(--pos-ink);
+  font-size: 0.84375rem;
+  font-weight: 800;
+}
+
+.live-pos .pos-slip-name {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--pos-ink);
+}
+
+.live-pos .pos-slip-note {
+  gap: 6px;
+  color: var(--pos-muted);
+}
+
+/* Monochrome Status Pills matching /menu */
+.live-pos .status-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  background: #ececef;
+  color: #3c3c43;
+}
+
+.live-pos .status-pill[data-status='CONFIRMED'] {
+  background: #ececef;
+  color: #3c3c43;
+}
+
+.live-pos .status-pill[data-status='PREPARING'] {
+  background: #fff1d6;
+  color: #7a4f00;
+}
+
+.live-pos .status-pill[data-status='READY'] {
+  background: #dff3e4;
+  color: #1f6b37;
+}
+
+.live-pos .status-pill[data-status='SERVED'] {
+  background: #111111;
+  color: #ffffff;
+}
+
+.live-pos .status-pill[data-status='UNAVAILABLE'] {
+  background: #fde4e1;
+  color: #a1271a;
+}
+
+.live-pos .status-pill[data-status='CANCELLED'] {
+  background: #f2f2f3;
+  color: #8e8e93;
+}
+
+.live-pos .pos-slip-price {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  color: var(--pos-ink);
+}
+
+.live-pos .pos-inline-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 13px;
+  border-radius: 9999px;
+  border: 0;
+  background: #1f6b37;
+  color: #ffffff;
+  font-size: 0.78125rem;
+  font-weight: 700;
+  transition: background-color 160ms ease, transform 120ms ease;
+}
+
+.live-pos .pos-inline-action:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .live-pos .pos-inline-action:hover:not(:disabled) {
+    background: #17542b;
+  }
+}
+
+/* Slip Footer, Totals & Payment Controls */
+.live-pos .pos-slip-foot {
+  padding-top: 2px;
+  border-top: 0;
+  gap: 12px;
+}
+
+.live-pos .pos-slip-totals {
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 0;
+  gap: 8px;
+  color: var(--pos-muted);
+}
+
+.live-pos .pos-slip-due {
+  padding-top: 10px;
+  border-top: 1px solid #f0f0f2;
+  color: var(--pos-ink);
+  font-weight: 700;
+}
+
+.live-pos .pos-slip-due strong {
+  font-size: 1.375rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--pos-ink);
+}
+
+.live-pos .pos-pay-hint {
+  color: var(--pos-muted);
+  font-size: 0.8125rem;
+  padding: 0 4px;
+}
+
+.live-pos .drawer-field > span,
+.pos-reject-dialog .drawer-field > span {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: #111111;
+}
+
+.live-pos .drawer-field input,
+.live-pos .drawer-field select,
+.pos-reject-dialog .drawer-field input {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #111111;
+  font-size: 0.9rem;
+  font-weight: 500;
+  box-shadow: 0 0 0 2px transparent;
+  transition: box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.live-pos .pos-cancel-form .drawer-field input,
+.pos-reject-dialog .drawer-field input {
+  background: #f2f2f3;
+}
+
+.live-pos .drawer-field select {
+  appearance: none;
+  padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236e6e73' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+}
+
+.live-pos .drawer-field input:focus,
+.live-pos .drawer-field select:focus,
+.pos-reject-dialog .drawer-field input:focus {
+  background-color: #ffffff;
+  box-shadow: 0 0 0 2px #111111;
+  outline: none;
+}
+
+/* ==================== REJECT REQUEST DIALOG ==================== */
+.pos-reject-dialog {
+  width: min(calc(100vw - 24px), 460px);
+  border: 0;
+  border-radius: 28px;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgba(17, 17, 17, 0.22);
+  padding: 0;
+  animation: pos-modal-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.pos-reject-dialog::backdrop {
+  background: rgba(17, 17, 17, 0.42);
+  backdrop-filter: blur(6px);
+  animation: pos-fade 200ms ease-out both;
+}
+
+.pos-reject-surface {
+  padding: 22px 24px 24px;
+  display: grid;
+  gap: 16px;
+}
+
+.pos-sheet-handle {
+  display: none;
+  width: 38px;
+  height: 4px;
+  border-radius: 9999px;
+  background: #d8d8de;
+  margin: -6px auto 4px;
+}
+
+.pos-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pos-dialog-head h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #111111;
+}
+
+.pos-reject-form {
+  display: grid;
+  gap: 14px;
+}
+
+.pos-reject-dialog .notice.error {
+  border-radius: 16px;
+  border: 0;
+  padding: 11px 14px;
+  background: #fde4e1;
+  color: #a1271a;
+  font-size: 0.84375rem;
+  font-weight: 500;
+}
+
+.pos-dialog-actions {
+  justify-content: flex-end;
+  padding-top: 6px;
+}
+
+/* ==================== THERMAL RECEIPT MODAL ==================== */
+.receipt-dialog {
+  width: min(calc(100vw - 24px), 448px);
+  border: 0;
+  border-radius: 28px;
+  background: #f5f5f7;
+  box-shadow: 0 24px 64px rgba(17, 17, 17, 0.22);
+  animation: pos-modal-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.receipt-dialog::backdrop {
+  background: rgba(17, 17, 17, 0.44);
+  backdrop-filter: blur(6px);
+  animation: pos-fade 200ms ease-out both;
+}
+
+.receipt-dialog .receipt-modal {
+  padding: 18px;
+  gap: 12px;
+}
+
+.receipt-dialog .receipt-invoices-head h2 {
+  font-size: 1.0625rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #111111;
+}
+
+.receipt-dialog .receipt-close-x,
+.pos-reject-dialog .receipt-close-x {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  border: 0;
+  background: #f2f2f3;
+  color: #111111;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+
+.receipt-dialog .receipt-close-x {
+  background: #ffffff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .receipt-dialog .receipt-close-x:hover,
+  .pos-reject-dialog .receipt-close-x:hover {
+    background: #111111;
+    color: #ffffff;
+  }
+}
+
+.receipt-dialog .receipt-scroll {
+  border-top: 0;
+  border-bottom: 0;
+  padding: 4px 2px 8px;
+}
+
+.receipt-dialog .thermal-receipt {
+  border-radius: 20px;
+  border: 0;
+  box-shadow: 0 6px 24px rgba(17, 17, 17, 0.06);
+  animation: pos-enter 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.receipt-dialog .receipt-modal-actions {
+  flex-wrap: wrap;
+}
+
+/* ==================== RESPONSIVE BREAKPOINTS ==================== */
+@media screen and (max-width: 1024px) {
+  .live-pos .pos-split,
+  .live-pos .pos-split.ready-only {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .live-pos .pos-slip {
+    position: static;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  .live-pos .pos-bar-inner {
+    padding: 12px 14px 6px;
+    gap: 10px;
+  }
+
+  .live-pos .pos-bar-tabs {
+    width: 100%;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    overflow: visible;
+  }
+
+  .live-pos .pos-filter-group {
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .live-pos .pos-filter-group::-webkit-scrollbar {
+    display: none;
+  }
+
+  .live-pos .pos-bar-tab {
+    flex: 1 0 auto;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 10px;
+    gap: 5px;
+    font-size: 0.8125rem;
+  }
+
+  .live-pos .pos-bar-meta {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .live-pos .pos-live-label,
+  .live-pos .pos-shift-chip {
+    min-height: 36px;
+    max-width: 100%;
+    white-space: normal;
+    flex-wrap: wrap;
+  }
+
+  .live-pos .pos-split,
+  .live-pos .pos-loading {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .live-pos .pos-split {
+    padding-top: 14px;
+    padding-bottom: 36px;
+    gap: 18px;
+  }
+
+  .live-pos .pos-slip {
+    padding: 16px;
+    border-radius: 24px;
+  }
+
+  .live-pos .pos-slip-right {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid #f0f0f2;
+  }
+
+  .live-pos .pos-btn,
+  .live-pos .pos-inline-action {
+    min-height: 44px;
+  }
+
+  .live-pos .pos-queue-row {
+    padding: 14px;
+    border-radius: 20px;
+  }
+
+  .pos-reject-dialog,
+  .receipt-dialog {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 28px 28px 0 0;
+    border: 0;
+    animation: pos-sheet 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .pos-sheet-handle {
+    display: block;
+  }
+
+  .receipt-dialog .receipt-modal-actions {
+    flex-direction: column-reverse;
+  }
+
+  .receipt-dialog .receipt-modal-actions .pos-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+@media screen and (max-width: 380px) {
+  .live-pos .pos-bar-tab {
+    padding: 0 8px;
+    gap: 4px;
+    font-size: 0.78125rem;
+  }
+
+  .live-pos .pos-bar-count {
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    font-size: 0.7rem;
+  }
+}
+
+/* ==================== REDUCED MOTION ==================== */
+@media (prefers-reduced-motion: reduce) {
+  .live-pos *,
+  .pos-reject-dialog,
+  .receipt-dialog {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .live-pos .pos-table-tile:hover,
+  .live-pos .pos-queue-row:hover {
+    transform: none !important;
+  }
+}
+
+/* ==================== PRINT SAFETY OVERRIDES ==================== */
+@media print {
+  .app-root:has(.live-pos) {
+    background: #ffffff !important;
+  }
+
+  .receipt-dialog {
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .receipt-dialog .pos-sheet-handle {
+    display: none !important;
+  }
+
+  .receipt-dialog,
+  .receipt-surface,
+  .receipt-modal,
+  .receipt-invoices,
+  .receipt-invoices article,
+  .thermal-receipt {
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+}

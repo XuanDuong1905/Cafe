@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   IconCoffee,
   IconQr,
@@ -28,6 +28,7 @@ import {
   formatTableState,
 } from '../../lib/format';
 import { useAction, useResource } from '../../lib/hooks';
+import { shakeElement, useTween } from '../../lib/motion';
 
 type Tab = 'menu-items' | 'tables' | 'accounts' | 'orders' | 'revenue';
 type Entity = 'menu-items' | 'tables' | 'accounts';
@@ -100,6 +101,7 @@ export function Admin() {
   const [ordersTo, setOrdersTo] = useState(today);
   const [tableId, setTableId] = useState('');
   const [status, setStatus] = useState('');
+  const [orderIdFilter, setOrderIdFilter] = useState('');
   const [ordersQuery, setOrdersQuery] = useState(() =>
     new URLSearchParams({ from: today(), to: today() }).toString(),
   );
@@ -133,6 +135,7 @@ export function Admin() {
 
   const action = useAction(reload);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const editorFormRef = useRef<HTMLFormElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<MenuItem | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
   const [detailError, setDetailError] = useState('');
@@ -241,11 +244,16 @@ export function Admin() {
       if (!body.resetPassword) delete body.resetPassword;
     }
     void action.run(async () => {
-      await apiRequest(
-        `/api/admin/${editor.entity}${editor.id ? `/${editor.id}` : ''}`,
-        { method: editor.id ? 'PATCH' : 'POST', body: JSON.stringify(body) },
-      );
-      setEditor(null);
+      try {
+        await apiRequest(
+          `/api/admin/${editor.entity}${editor.id ? `/${editor.id}` : ''}`,
+          { method: editor.id ? 'PATCH' : 'POST', body: JSON.stringify(body) },
+        );
+        setEditor(null);
+      } catch (err) {
+        shakeElement(editorFormRef.current);
+        throw err;
+      }
     });
   };
 
@@ -301,7 +309,7 @@ export function Admin() {
         : tab === 'accounts'
           ? accounts.error
           : tab === 'orders'
-            ? reports.error
+            ? (reports.loading ? '' : reports.error)
             : revenue.error);
 
   const isLocalhostOrigin =
@@ -332,6 +340,7 @@ export function Admin() {
   }[tab];
 
   const totalPeriodRevenue = revenue.data?.totalRevenueVnd ?? 0;
+  const animatedRevenue = useTween(totalPeriodRevenue, 420);
 
   return (
     <div className="admin-live admin-shell">
@@ -380,11 +389,15 @@ export function Admin() {
 
       <div className="admin-main">
         <div className="page-heading">
-          <h1>Quản lý quán</h1>
+          <h1>
+            <span className="admin-rise">
+              <span className="admin-rise-inner">Quản lý quán</span>
+            </span>
+          </h1>
           <button
             type="button"
             className="btn secondary sm"
-            disabled={action.busy}
+            disabled={action.busy || (tab === 'orders' && reports.loading)}
             onClick={() => void reload()}
           >
             Tải lại dữ liệu
@@ -425,10 +438,27 @@ export function Admin() {
           </div>
         )}
 
-        {!currentResource.data && !error && (
-          <p role="status" className="notice">
-            Đang tải dữ liệu quản trị…
-          </p>
+        {(tab === 'orders' ? reports.loading : !currentResource.data) && !error && (
+          <div className="admin-loading-shell">
+            <p role="status" className="admin-loading-text">
+              Đang tải dữ liệu quản trị…
+            </p>
+            <div className="admin-skeleton-panel" aria-hidden="true">
+              <div className="admin-skeleton-row admin-shimmer" />
+              <div
+                className="admin-skeleton-row admin-shimmer"
+                style={{ '--d': '60ms' } as CSSProperties}
+              />
+              <div
+                className="admin-skeleton-row admin-shimmer"
+                style={{ '--d': '120ms' } as CSSProperties}
+              />
+              <div
+                className="admin-skeleton-row admin-shimmer"
+                style={{ '--d': '180ms' } as CSSProperties}
+              />
+            </div>
+          </div>
         )}
 
         {tab === 'menu-items' && menu.data && (
@@ -669,14 +699,17 @@ export function Admin() {
               onSubmit={(event) => {
                 event.preventDefault();
                 if (tab === 'orders') {
-                  setOrdersQuery(
-                    new URLSearchParams({
-                      from: ordersFrom,
-                      to: ordersTo,
-                      ...(tableId ? { tableId } : {}),
-                      ...(status ? { status } : {}),
-                    }).toString(),
-                  );
+                  if (reports.loading) return;
+                  const orderId = orderIdFilter.trim();
+                  const query = new URLSearchParams({
+                    ...(orderId ? { orderId } : {}),
+                    ...(ordersFrom ? { from: ordersFrom } : {}),
+                    ...(ordersTo ? { to: ordersTo } : {}),
+                    ...(tableId ? { tableId } : {}),
+                    ...(status ? { status } : {}),
+                  }).toString();
+                  if (query === ordersQuery) void reports.reload();
+                  else setOrdersQuery(query);
                 } else {
                   setRevenueQuery(
                     new URLSearchParams({
@@ -688,6 +721,18 @@ export function Admin() {
               }}
             >
               <div className="admin-toolbar-fields">
+                {tab === 'orders' && (
+                  <label>
+                    Mã đơn
+                    <input
+                      type="search"
+                      value={orderIdFilter}
+                      maxLength={200}
+                      placeholder="ORD-ABC123"
+                      onChange={(event) => setOrderIdFilter(event.target.value)}
+                    />
+                  </label>
+                )}
                 <label>
                   Từ ngày
                   <input
@@ -698,7 +743,7 @@ export function Admin() {
                         ? setOrdersFrom(event.target.value)
                         : setRevenueFrom(event.target.value)
                     }
-                    required
+                    required={tab === 'revenue'}
                   />
                 </label>
                 <label>
@@ -712,7 +757,7 @@ export function Admin() {
                         : setRevenueTo(event.target.value)
                     }
                     min={tab === 'orders' ? ordersFrom : revenueFrom}
-                    required
+                    required={tab === 'revenue'}
                   />
                 </label>
                 {tab === 'orders' && (
@@ -755,16 +800,17 @@ export function Admin() {
                   </>
                 )}
               </div>
-              <button type="submit" className="primary-button">
+              <button type="submit" className="primary-button" disabled={tab === 'orders' && reports.loading}>
                 Áp dụng
               </button>
             </form>
             <p className="admin-footnote">
               Thời gian thống kê theo giờ Việt Nam (UTC+7).
+              {tab === 'orders' && ' Xóa cả hai ngày để tìm mã trong toàn bộ lịch sử.'}
             </p>
           </>
         )}
-        {tab === 'orders' && reports.data && (
+        {tab === 'orders' && !reports.loading && !reports.error && reports.data && (
           <section className="panel table-panel">
             <div className="table-scroll">
               <table className="admin-table">
@@ -828,17 +874,26 @@ export function Admin() {
         )}
 
         {tab === 'revenue' && revenue.data && (
-          <>
+          <div className="admin-section-enter" key="revenue-view">
             <div className="stats-row">
-              <div className="stat-card">
+              <div
+                className="stat-card is-primary"
+                style={{ '--d': '0ms' } as CSSProperties}
+              >
                 <span>Doanh thu đã thu</span>
-                <b>{money(revenue.data.totalRevenueVnd)}</b>
+                <b>{money(animatedRevenue)}</b>
               </div>
-              <div className="stat-card">
+              <div
+                className="stat-card"
+                style={{ '--d': '55ms' } as CSSProperties}
+              >
                 <span>Giao dịch thu tiền</span>
                 <b>{revenue.data.paymentCount}</b>
               </div>
-              <div className="stat-card">
+              <div
+                className="stat-card"
+                style={{ '--d': '110ms' } as CSSProperties}
+              >
                 <span>Đơn hoàn tất</span>
                 <b>{revenue.data.completedOrderCount}</b>
               </div>
@@ -875,8 +930,19 @@ export function Admin() {
                                 {money(day.revenueVnd)}
                               </span>
                               {share > 0 && (
-                                <span className="rev-share tabular">
-                                  {share}%
+                                <span className="rev-share-wrap">
+                                  <span
+                                    className="rev-bar-track"
+                                    aria-hidden="true"
+                                  >
+                                    <span
+                                      className="rev-bar-fill"
+                                      style={{ width: `${share}%` }}
+                                    />
+                                  </span>
+                                  <span className="rev-share tabular">
+                                    {share}%
+                                  </span>
                                 </span>
                               )}
                             </div>
@@ -943,12 +1009,14 @@ export function Admin() {
                 </p>
               )}
             </section>
-          </>
+          </div>
         )}
 
         {editor && (
           <Modal
             titleId="editor-title"
+            className="admin-dialog editor-dialog"
+            surfaceClassName="admin-dialog-surface"
             onClose={() => {
               if (!action.busy) {
                 action.clear();
@@ -956,8 +1024,13 @@ export function Admin() {
               }
             }}
           >
+            <span className="admin-sheet-handle" aria-hidden="true" />
             <h2 id="editor-title">{editor.id ? 'Chỉnh sửa' : 'Thêm mới'}</h2>
-            <form className="editor-form-grid" onSubmit={save}>
+            <form
+              ref={editorFormRef}
+              className="editor-form-grid"
+              onSubmit={save}
+            >
               {Object.entries(editor.values).map(([field, value], index) => {
                 const trimmedImg = field === 'imageUrl' ? value.trim() : '';
                 const previewableImage =
@@ -1102,10 +1175,13 @@ export function Admin() {
         {deleteTarget && (
           <Modal
             titleId="confirm-delete-title"
+            className="admin-dialog"
+            surfaceClassName="admin-dialog-surface"
             onClose={() => {
               if (!action.busy) setDeleteTarget(null);
             }}
           >
+            <span className="admin-sheet-handle" aria-hidden="true" />
             <h2 id="confirm-delete-title">Xác nhận xóa món</h2>
             <p className="confirm-delete-copy">
               Bạn có chắc muốn xóa món <strong>{deleteTarget.name}</strong> (
@@ -1142,7 +1218,13 @@ export function Admin() {
         )}
 
         {details && (
-          <Modal titleId="detail-title" onClose={() => setDetails(null)}>
+          <Modal
+            titleId="detail-title"
+            className="admin-dialog"
+            surfaceClassName="admin-dialog-surface"
+            onClose={() => setDetails(null)}
+          >
+            <span className="admin-sheet-handle" aria-hidden="true" />
             <h2 id="detail-title" title={details.id}>
               {details.tableCode} · {formatOrderCode(details.id)}
             </h2>

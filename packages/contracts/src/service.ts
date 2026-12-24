@@ -11,7 +11,7 @@ export type SessionStatus = 'OPEN' | 'CLOSED';
 export type SessionCloseReason = 'PAID_IN_FULL' | 'EMPTY_OR_ALL_CANCELLED';
 
 export type PendingRequestStatus =
-  'PENDING' | 'APPROVED' | 'CANCELLED' | 'EXPIRED';
+  'PENDING' | 'APPROVED' | 'CANCELLED' | 'REJECTED' | 'EXPIRED';
 
 export type OrderStatus = 'OPEN' | 'PAYMENT_PENDING' | 'PAID' | 'CANCELLED';
 
@@ -128,6 +128,8 @@ export interface PendingOrderRequestDto {
   totalVnd: number;
   createdAt: string;
   expiresAt: string;
+  rejectionReason?: string;
+  decidedAt?: string;
 }
 
 export interface OrderItemAuditLogDto {
@@ -214,6 +216,13 @@ export interface ApproveOrderResponse {
 export interface CancelPendingRequestResponse {
   request: PendingOrderRequestDto;
 }
+
+export type PendingRequestStatusResponse =
+  | ({ mode: 'APPROVED' } & ApproveOrderResponse)
+  | {
+      mode: 'PENDING' | 'REJECTED' | 'CANCELLED';
+      request: PendingOrderRequestDto;
+    };
 
 export interface AddOrderItemsBody {
   items: OrderItemInput[];

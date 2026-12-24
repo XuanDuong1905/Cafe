@@ -1186,6 +1186,18 @@
     background: #ffffff !important;
     box-shadow: none !important;
     overflow: visible !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .receipt-surface,
+  .receipt-modal,
+  .receipt-invoices,
+  .receipt-invoices article {
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
   }
 
   .receipt-dialog::backdrop {

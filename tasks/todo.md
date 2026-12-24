@@ -117,20 +117,24 @@ Báo cáo cộng đúng 95.000 ₫ từ hai khoản đã thu. Hóa đơn chờ, 
 
 ### 07. Từ chối yêu cầu đầu có lý do — F03
 
-- [ ] Cho phục vụ nhập lý do và cho đúng khách nhận được kết quả từ chối. Phân biệt từ chối, khách tự hủy và hết hạn theo contract.
+- [x] Cho phục vụ nhập lý do và cho đúng khách nhận được kết quả từ chối. Phân biệt từ chối, khách tự hủy và hết hạn theo contract.
 - **Kiểm đạt** — `TC-TT-05` và `TC-KH-05` quan sát được kết quả đúng ở POS và khách, gồm reload và thời điểm duyệt/hủy đồng thời. Yêu cầu bị từ chối không tạo đơn chính thức hay xuất hiện trong KDS.
+- **Kết quả ngày 24/12/2026** — 6/6 test tích hợp hồi quy Task 07 pass với PostgreSQL và Redis thật. Ca Playwright `PA04 TC-TT-05: staff rejects a pending request with a reason visible after customer reload` pass. Khách tự hủy qua UI cũng pass trong `table selection resolves a real table and still requires staff approval`. Build thành công, 47/47 unit test, 34/34 integration test và 13/13 Playwright test pass. Log kiểm thử ở `.test-data/task07-e2e-final.log`.
 - **Điểm bắt đầu** — POS, Menu và resource yêu cầu tạm. Phụ thuộc 03.
 
 ### 08. Xác nhận giao và hỗ trợ hủy dòng — F04
 
+- [x] `QD-02` / `TC-PC-01`: áp dụng quyền theo vai trò trong contract hiện hành. SERVER xử lý POS và giao món; BARISTA xử lý KDS; MANAGER quản trị, báo cáo và đọc lịch sử đơn/hóa đơn. Kiểm trực tiếp API, WebSocket và điều hướng. Khi MANAGER hoặc BARISTA xác nhận giao, API trả 403, dòng giữ `READY`, nhật ký giữ nguyên; SERVER giao thành công ghi một nhật ký.
+- **Kết quả ngày 24/12/2026** — Hai test hồi quy quyền thất bại đúng lý do trước sửa. Sau sửa, build và 47/47 unit test, 34/34 integration test PostgreSQL + Redis, 13/13 Playwright test pass. Log `.test-data/qd02-red.log`, `.test-data/qd02-e2e.log`.
 - [ ] Làm từng thao tác riêng. Hộp xác nhận giao hiển thị bàn, món và số lượng. Thêm nút phục vụ hỗ trợ hủy, có lý do và điều kiện trạng thái được giải thích tại chỗ.
 - **Kiểm đạt** — `TC-PC-01`, `TC-PC-05` và các nhánh `QD-07`. Đóng xác nhận giữ nguyên dữ liệu, giao hợp lệ cập nhật đúng dòng, hủy chỉ thực hiện lúc được phép. Kiểm nhật ký và tổng tiền.
 - **Điểm bắt đầu** — POS, dialog hiện có và service dòng món.
 
 ### 09. Tìm đơn theo mã — F05
 
-- [ ] Bổ sung bộ lọc mã đơn vào contract và tra cứu quản lý. Giữ bộ lọc bàn, trạng thái, khoảng ngày và thao tác xem chi tiết.
+- [x] Bổ sung bộ lọc mã đơn vào contract và tra cứu quản lý. Giữ bộ lọc bàn, trạng thái, khoảng ngày và thao tác xem chi tiết.
 - **Kiểm đạt** — `TC-QT-06`. Tìm theo mã thực tế được tạo ở kịch bản, mở đúng chi tiết và đối chiếu món, giá, trạng thái, khoản thu. Mã không khớp hiển thị trạng thái rỗng.
+- **Kết quả ngày 24/12/2026** — Hai test hồi quy thất bại đúng lý do trước khi triển khai. Build thành công, 48/48 unit test và 35/35 integration test PostgreSQL + Redis pass, gồm mã đầy đủ, mã rút gọn, đơn mở/hủy/đã thanh toán và bộ lọc kết hợp. Playwright toàn bộ có 12 ca pass và một ca hết thời gian trong lúc đóng browser context sau khi các assertion đều đạt. Chạy riêng ca này với thời gian phù hợp cho kịch bản dài thì pass, gồm tìm mã thực tế, xem chi tiết, kết quả rỗng và kiểm 360/768/1280 CSS px. Log `.test-data/task09-red.log`, `.test-data/task09-e2e-final.log` và `.test-data/task09-targeted.log`.
 - **Điểm bắt đầu** — Admin và resource báo cáo. Phụ thuộc 03.
 
 **Kiểm ở cuối mốc 3** — Chạy một ca khách đặt mới, một ca phục vụ từ chối và một ca quản lý tìm lại đơn theo mã. Kiểm lại dữ liệu cả ở UI và backend.
@@ -139,8 +143,9 @@ Báo cáo cộng đúng 95.000 ₫ từ hai khoản đã thu. Hóa đơn chờ, 
 
 ### 10. Hoàn thiện đăng nhập và bảng Routes — F06
 
-- [ ] Thêm đích quay lại cho URL nội bộ hợp lệ, màn giải thích hết phiên và đường tiếp tục khi tài khoản thiếu quyền. Viết bảng URL, vai trò, API, seed và cách lấy ID động.
+- [x] Thêm đích quay lại cho URL nội bộ hợp lệ, màn giải thích hết phiên và đường tiếp tục khi tài khoản thiếu quyền. Viết bảng URL, vai trò, API, seed và cách lấy ID động.
 - **Kiểm đạt** — Từng vai trò mở trực tiếp URL bảo vệ, đăng nhập, reload, Back/Forward, đăng xuất, hết phiên và mở route lạ. Kiểm thử định tuyến sau build.
+- **Kết quả ngày 24/12/2026** — Bổ sung hồi quy F06 cho URL quay lại, thông báo hết phiên, phản hồi 401 đến muộn, đăng nhập không gửi token cũ và retry thanh toán sau xác thực lại. Build thành công, 51/51 unit test, 35/35 integration test PostgreSQL + Redis và 14/14 Playwright test pass. Ba ca xác thực và điều hướng chạy lại trên bản build do Express phục vụ đều pass. Bảng Routes và cách chạy bản build có trong README. Log `.test-data/task10-red.log` và `.test-data/task10-e2e.log`.
 - **Điểm bắt đầu** — `App.tsx`, `lib/api.ts`, `Login.tsx` và README.
 
 ### 11. Sửa trạng thái tải và form theo từng màn — F07

@@ -107,6 +107,45 @@ describe('ReportsService & Router (TV2)', () => {
     assert.equal(cancelledOnly.items[0]?.id, 'ord-cancelled');
   });
 
+  it('TC-QT-06: matches exact order IDs and displayed legacy codes before pagination', async () => {
+    const base = createReportsFixture();
+    const { items } = await base.getOrdersReport({});
+    const template = items.find((item) => item.id === 'ord-cancelled')!;
+    const legacy = { ...template, id: 'legacy-order-abc123' };
+    const short = { ...template, id: 'ORD-ABC123' };
+    const service = new ReportsService(new InMemoryReportsRepository({
+      orders: [...items, legacy, short],
+    }));
+
+    for (const [code, id] of [
+      [' ord-open ', 'ord-open'],
+      ['ord-cancelled', 'ord-cancelled'],
+      ['#ABC123', legacy.id],
+      [legacy.id, legacy.id],
+      [short.id, short.id],
+    ]) {
+      const found = await service.getOrdersReport({ orderId: code, limit: 1 });
+      assert.equal(found.totalCount, 1);
+      assert.equal(found.items[0]?.id, id);
+    }
+    const combined = await service.getOrdersReport({
+      orderId: 'ord-open', tableId: 'tbl-2', status: 'OPEN',
+      from: '2026-10-02', to: '2026-10-02',
+    });
+    assert.equal(combined.totalCount, 1);
+    for (const filter of [
+      { orderId: 'ord' },
+      { orderId: 'ord-open', tableId: 'tbl-1' },
+      { orderId: 'ord-open', status: 'PAID' as const },
+      { orderId: 'ord-open', to: '2026-10-01' },
+    ]) {
+      assert.deepEqual(await service.getOrdersReport(filter), { items: [], totalCount: 0 });
+    }
+    assert.deepEqual(await service.getOrdersReport({ orderId: 'ord-open', offset: 1 }), {
+      items: [], totalCount: 1,
+    });
+  });
+
   it('TC-16: computes revenue by invoice paidAt (+07:00) and completed orders by final PAID date', async () => {
     const service = createReportsFixture();
 
@@ -245,6 +284,18 @@ describe('ReportsService & Router (TV2)', () => {
       const ordBody = (await ordRes.json()) as OrdersReportResponse;
       assert.equal(ordBody.totalCount, 1);
       assert.equal(ordBody.items[0]?.id, 'ord-tc16');
+
+      const headers = { 'x-staff-role': 'MANAGER', 'x-staff-id': 'manager-1' };
+      const byCode = await fetch(`${baseUrl}/api/reports/orders?orderId=%20ord-open%20`, { headers });
+      assert.equal(byCode.status, 200);
+      const search = (await byCode.json()) as OrdersReportResponse;
+      assert.equal(search.totalCount, 1);
+      assert.equal(search.items[0]?.id, 'ord-open');
+      for (const query of ['orderId=', 'orderId=%20', `orderId=${'a'.repeat(201)}`, 'orderId=ord-open&orderId=ord-tc16']) {
+        const invalid = await fetch(`${baseUrl}/api/reports/orders?${query}`, { headers });
+        assert.equal(invalid.status, 400);
+        assert.equal((await invalid.json()).code, 'VALIDATION_ERROR');
+      }
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

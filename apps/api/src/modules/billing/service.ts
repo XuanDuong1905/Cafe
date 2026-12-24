@@ -285,11 +285,11 @@ export class BillingService {
   }
 
   private requireServer(staff: StaffUserContext) {
-    if (staff.role !== 'SERVER' && staff.role !== 'MANAGER')
+    if (staff.role !== 'SERVER')
       throw new ServiceError(
         403,
         'FORBIDDEN',
-        'Chỉ phục vụ hoặc quản lý được xử lý hóa đơn.',
+        'Chỉ nhân viên phục vụ được xử lý hóa đơn.',
       );
   }
 

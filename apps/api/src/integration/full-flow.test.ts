@@ -446,6 +446,11 @@ test('QR → pending → approved → KDS → served → full payment → close 
   const kds = await socket(barista.token);
   assert.equal((await join(kds, { room: 'kds' })).ok, true);
   assert.equal((await join(kds, { room: 'pos' })).ok, false);
+  const managerSocket = await socket(manager.token);
+  assert.equal((await join(managerSocket, { room: 'pos' })).ok, false);
+  assert.equal((await join(managerSocket, { room: 'kds' })).ok, false);
+  await request('/service/pos/overview', { token: manager.token, status: 403 });
+  await request('/service/kds/queue', { token: manager.token, status: 403 });
   let confirmations = 0;
   kds.on('order:confirmed', () => confirmations++);
   const key = randomUUID();
@@ -506,6 +511,12 @@ test('QR → pending → approved → KDS → served → full payment → close 
     token: barista.token,
     status: 403,
   });
+  await request(`/orders/${pending.request.id}/approve`, {
+    method: 'POST', body: {}, token: manager.token, status: 403,
+  });
+  await request(`/orders/${pending.request.id}/cancel`, {
+    method: 'POST', body: { reason: 'Sai vai trò' }, token: manager.token, status: 403,
+  });
   const approved = await request<ApproveOrderResponse>(
     `/orders/${pending.request.id}/approve`,
     { method: 'POST', body: {}, token: server.token, key: randomUUID() },
@@ -564,6 +575,15 @@ test('QR → pending → approved → KDS → served → full payment → close 
   );
   const item = approved.order.items[0];
   const checkoutPath = `/orders/${approved.order.id}/invoices`;
+  await request(`/orders/${approved.order.id}/items/${item.id}`, {
+    method: 'PATCH', body: { cancel: true }, token: manager.token, status: 403,
+  });
+  await request(`/order-items/${item.id}/unavailable`, {
+    method: 'POST', body: { reason: 'Sai vai trò' }, token: manager.token, status: 403,
+  });
+  await request(`/order-items/${item.id}/status`, {
+    method: 'PATCH', body: { status: 'PREPARING' }, token: manager.token, status: 403,
+  });
   await request(checkoutPath, {
     method: 'POST',
     token: server.token,
@@ -581,10 +601,24 @@ test('QR → pending → approved → KDS → served → full payment → close 
     token: barista.token,
     body: { status: 'READY' },
   });
+  const auditsBefore = await runtime.prisma.orderItemAuditLog.count({
+    where: { orderItemId: item.id },
+  });
+  for (const token of [manager.token, barista.token]) {
+    await request(`/order-items/${item.id}/served`, {
+      method: 'POST', token, body: {}, status: 403,
+    });
+  }
+  assert.equal((await runtime.prisma.orderItem.findUniqueOrThrow({ where: { id: item.id } })).status, 'READY');
+  assert.equal(await runtime.prisma.orderItemAuditLog.count({ where: { orderItemId: item.id } }), auditsBefore);
   await request(`/order-items/${item.id}/served`, {
     method: 'POST',
     token: server.token,
     body: {},
+  });
+  assert.equal(await runtime.prisma.orderItemAuditLog.count({ where: { orderItemId: item.id, action: 'MARK_SERVED', actorId: server.user.id } }), 1);
+  await request(checkoutPath, {
+    method: 'POST', token: manager.token, body: {}, key: randomUUID(), status: 403,
   });
   const invoiceKey = randomUUID();
   const invoiceBody = { paymentMethod: 'CASH' };
@@ -599,6 +633,15 @@ test('QR → pending → approved → KDS → served → full payment → close 
   });
   const checkout = await startCheckout(approved.order.id, server.token);
   const confirmPath = `/invoices/${checkout.invoice.id}/confirm`;
+  await request(confirmPath, {
+    method: 'POST', token: manager.token, body: invoiceBody, key: randomUUID(), status: 403,
+  });
+  await request(`/invoices/${checkout.invoice.id}/cancel`, {
+    method: 'POST', token: manager.token, body: { reason: 'Sai vai trò' }, key: randomUUID(), status: 403,
+  });
+  const managerHistory = await request<OrderInvoicesResponse>(checkoutPath, { token: manager.token });
+  assert.equal(managerHistory.pendingInvoice?.id, checkout.invoice.id);
+  assert.equal(managerHistory.paidVnd, 0);
   const paid = await request<CreateInvoiceResponse>(confirmPath, {
     method: 'POST',
     token: server.token,

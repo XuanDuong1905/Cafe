@@ -97,8 +97,8 @@ export class PrismaReportsRepository implements ReportsRepository {
     });
   }
 
-  private buildOrdersWhere(filter: OrdersReportFilter): Prisma.OrderWhereInput {
-    return {
+  private async buildOrdersWhere(filter: OrdersReportFilter): Promise<Prisma.OrderWhereInput> {
+    const where: Prisma.OrderWhereInput = {
       ...(filter.tableId ? { tableId: filter.tableId } : {}),
       ...(filter.status ? { status: filter.status } : {}),
       ...(filter.fromUtc || filter.toExclusiveUtc
@@ -110,17 +110,32 @@ export class PrismaReportsRepository implements ReportsRepository {
           }
         : {}),
     };
+    if (filter.orderId) {
+      const orderId = filter.orderId;
+      if (orderId.startsWith('#') && orderId.length === 7) {
+        // Legacy IDs are displayed as # followed by their last six uppercase characters.
+        const matches = await this.prisma.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "Order"
+          WHERE "id" = ${orderId}
+            OR (length("id") > 12 AND upper(right("id", 6)) = ${orderId.slice(1)})
+        `;
+        where.id = { in: matches.map(({ id }) => id) };
+      } else {
+        where.id = orderId;
+      }
+    }
+    return where;
   }
 
   public async countOrders(filter: OrdersReportFilter): Promise<number> {
-    return this.prisma.order.count({ where: this.buildOrdersWhere(filter) });
+    return this.prisma.order.count({ where: await this.buildOrdersWhere(filter) });
   }
 
   public async listOrders(
     filter: OrdersReportFilter,
   ): Promise<OrderReportRowDto[]> {
     const rows = await this.prisma.order.findMany({
-      where: this.buildOrdersWhere(filter),
+      where: await this.buildOrdersWhere(filter),
       orderBy: { createdAt: 'desc' },
       ...(filter.limit !== undefined ? { take: filter.limit } : {}),
       ...(filter.offset !== undefined ? { skip: filter.offset } : {}),

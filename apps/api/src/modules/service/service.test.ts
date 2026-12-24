@@ -706,8 +706,9 @@ describe('ServiceFlow acceptance criteria (TV1)', () => {
     );
   });
 
-  it('grants MANAGER full POS/KDS access, emits cancel realtime + notifyKds on serve, and caps pending requests per table', async () => {
+  it('QD-02: separates staff roles, emits cancel and serve events, and caps pending requests per table', async () => {
     const fixture = createFixture();
+    const { service, serverStaff, baristaStaff } = fixture;
     const manager: StaffUserContext = {
       id: 'manager-1',
       role: 'MANAGER',
@@ -736,33 +737,66 @@ describe('ServiceFlow acceptance criteria (TV1)', () => {
         err.code === 'RATE_LIMITED',
     );
 
+    await assert.rejects(() => service.getPosOverview(manager), { code: 'FORBIDDEN' });
+    await assert.rejects(() => service.getKdsQueue(manager), { code: 'FORBIDDEN' });
+    await assert.rejects(
+      () => service.approvePendingRequest(pendingIds[0]!, manager),
+      { code: 'FORBIDDEN' },
+    );
+    await assert.rejects(
+      () => service.cancelPendingRequest(pendingIds[0]!, {
+        staff: manager,
+        reason: 'Khách đổi ý',
+      }),
+      { code: 'FORBIDDEN' },
+    );
+    assert.equal((await service.getPosOverview(serverStaff)).pendingRequests.length, 5);
+
     // Cancel emits realtime event immediately
     const cancelled = await fixture.service.cancelPendingRequest(
       pendingIds[0]!,
-      { staff: manager },
+      { staff: serverStaff, reason: 'Khách đổi ý' },
     );
-    assert.equal(cancelled.request.status, 'CANCELLED');
+    assert.equal(cancelled.request.status, 'REJECTED');
     assert.equal(
       fixture.events.some((e) => e.type === 'order:pending:cancelled'),
       true,
     );
 
-    // MANAGER can view POS overview, approve, view KDS, prepare, ready, and serve (with notifyKds: true)
-    const overview = await fixture.service.getPosOverview(manager);
+    const overview = await service.getPosOverview(serverStaff);
     assert.equal(overview.pendingRequests.length, 4);
 
     const approved = await fixture.service.approvePendingRequest(
       pendingIds[1]!,
-      manager,
+      serverStaff,
     );
-    const kds = await fixture.service.getKdsQueue(manager);
+    const kds = await service.getKdsQueue(baristaStaff);
     assert.equal(kds.queue.length, 1);
 
     const itemId = approved.order.items[0]!.id;
-    await fixture.service.updateItemKdsStatus(itemId, 'PREPARING', manager);
-    await fixture.service.updateItemKdsStatus(itemId, 'READY', manager);
+    await assert.rejects(
+      () => service.updateOrderItem(approved.order.id, itemId, { cancel: true }, { staff: manager }),
+      { code: 'FORBIDDEN' },
+    );
+    await assert.rejects(
+      () => service.markItemUnavailable(itemId, 'Hết món', manager),
+      { code: 'FORBIDDEN' },
+    );
+    await assert.rejects(
+      () => service.updateItemKdsStatus(itemId, 'PREPARING', manager),
+      { code: 'FORBIDDEN' },
+    );
+    await assert.rejects(
+      () => service.closeEmptySession(approved.session.id, manager),
+      { code: 'FORBIDDEN' },
+    );
+    await service.updateItemKdsStatus(itemId, 'PREPARING', baristaStaff);
+    await service.updateItemKdsStatus(itemId, 'READY', baristaStaff);
     fixture.events.length = 0;
-    await fixture.service.markItemServed(itemId, manager);
+    await assert.rejects(() => service.markItemServed(itemId, manager), { code: 'FORBIDDEN' });
+    assert.equal((await service.getOrder(approved.order.id, { staff: manager })).items[0].status, 'READY');
+    assert.equal(fixture.events.length, 0);
+    await service.markItemServed(itemId, serverStaff);
 
     const servedEvent = fixture.events.find((e) => e.type === 'item:updated');
     assert.ok(servedEvent);

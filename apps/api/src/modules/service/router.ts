@@ -118,11 +118,16 @@ export function createServiceRouter(
   // QD-07: Cancel a temporary PENDING request before approval
   router.post('/orders/:orderId/cancel', async (req, res) => {
     const sReq = req as ServiceRequest;
+    const body = z
+      .object({ reason: z.string().trim().min(1).max(1000).optional() })
+      .strict()
+      .parse(req.body);
     const result = await service.cancelPendingRequest(
       String(req.params.orderId ?? '').trim(),
       {
         pendingToken: sReq.pendingToken,
         staff: sReq.staffUser,
+        reason: body.reason,
       },
     );
     res.json(result);
