@@ -30,6 +30,7 @@ const categories = [
   { code: 'COLD-COFFEE', name: 'Cold Coffee & Espresso', sortOrder: 2 },
   { code: 'MATCHA', name: 'Matcha', sortOrder: 3 },
   { code: 'FRAPPUCCINO', name: 'Coffee Frappuccino®', sortOrder: 4 },
+  { code: 'BAKERY', name: 'Bakery & Pastries', sortOrder: 5 },
 ];
 
 const menuItems: Array<{
@@ -200,6 +201,86 @@ const menuItems: Array<{
     priceVnd: 98000,
     status: MenuItemStatus.CON_MON,
     categoryCode: 'FRAPPUCCINO',
+  },
+  {
+    code: 'BUTTER-CROISSANT',
+    name: 'Butter Croissant',
+    description:
+      'Bánh sừng bò bơ Pháp với nhiều lớp vỏ ngàn lớp giòn xốp, thơm ngậy mùi bơ và nướng vàng ươm.',
+    imageUrl: '/bakery/butter-croissant.png',
+    priceVnd: 45000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'BAKERY',
+  },
+  {
+    code: 'CHOCOLATE-CROISSANT',
+    name: 'Chocolate Croissant',
+    description:
+      'Hai thanh sô-cô-la đậm vị cuộn trong lớp bánh sừng bò bơ giòn tan, nướng vàng thơm lừng.',
+    imageUrl: '/bakery/chocolate-croissant.png',
+    priceVnd: 55000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'BAKERY',
+  },
+  {
+    code: 'HAM-SWISS-CROISSANT',
+    name: 'Ham & Swiss Croissant',
+    description:
+      'Thịt nguội xông khói và phô mai Thụy Sĩ tan chảy cuộn gọn trong lớp bánh croissant bơ ngàn lớp.',
+    imageUrl: '/bakery/ham-swiss-croissant.png',
+    priceVnd: 68000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'BAKERY',
+  },
+  {
+    code: 'CHEESE-DANISH',
+    name: 'Cheese Danish',
+    description:
+      'Vỏ bánh croissant bơ giòn xốp ôm trọn nhân phô mai kem mềm mịn, béo nhẹ và ấm thơm.',
+    imageUrl: '/bakery/cheese-danish.png',
+    priceVnd: 55000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'BAKERY',
+  },
+  {
+    code: 'ICED-LEMON-LOAF',
+    name: 'Iced Lemon Loaf',
+    description:
+      'Bánh bông lan bơ vị chanh vàng ẩm mềm, chua thanh dịu nhẹ, phủ lớp đường icing ngọt ngào.',
+    imageUrl: '/bakery/iced-lemon-loaf.png',
+    priceVnd: 58000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'BAKERY',
+  },
+  {
+    code: 'BANANA-WALNUT-PECAN-LOAF',
+    name: 'Banana, Walnut & Pecan Loaf',
+    description:
+      'Bánh chuối nướng ẩm mềm kết hợp hạt óc chó và hồ đào bùi thơm, đậm chất bánh nướng cổ điển.',
+    imageUrl: '/bakery/banana-walnut-pecan-loaf.png',
+    priceVnd: 62000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'BAKERY',
+  },
+  {
+    code: 'CINNAMON-COFFEE-CAKE',
+    name: 'Cinnamon Coffee Cake',
+    description:
+      'Bánh bơ mềm mịn xoắn lớp đường quế thơm nồng, hoàn thiện với lớp vụn streusel nướng giòn.',
+    imageUrl: '/bakery/cinnamon-coffee-cake.png',
+    priceVnd: 58000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'BAKERY',
+  },
+  {
+    code: 'BLUEBERRY-STREUSEL-MUFFIN',
+    name: 'Blueberry Streusel Muffin',
+    description:
+      'Bánh muffin nướng vàng thơm hương vani, đầy ắp việt quất mọng nước và phủ vụn quế giòn rụm.',
+    imageUrl: '/bakery/blueberry-streusel-muffin.png',
+    priceVnd: 55000,
+    status: MenuItemStatus.CON_MON,
+    categoryCode: 'BAKERY',
   },
 ];
 
