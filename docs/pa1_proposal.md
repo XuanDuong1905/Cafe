@@ -1,7 +1,5 @@
 # PROJECT PROPOSAL
 
-> Lưu ý triển khai 12/12/2026: quy tắc thanh toán từng phần và món báo hết trong tài liệu tham chiếu này là yêu cầu cũ. Đợt handoff mới dùng một hóa đơn thu đủ và loại `UNAVAILABLE` khỏi tiền phải thu; xem [Backend handoff](../../BACKEND-HANDOFF.md).
-
 **Hệ thống quản lý quán cà phê – Nhóm 18**
 
 # 1. Bảng đánh giá thành viên
