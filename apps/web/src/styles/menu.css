@@ -1,13 +1,19 @@
 /* Mộc Coffee Minimalist Monochrome Customer Menu — Scoped to .moc-menu-page */
 
+html:has(.moc-menu-page),
+body:has(.moc-menu-page),
 .app-root:has(.moc-menu-page) {
   background: #ffffff;
 }
 
 .app-root:has(.moc-menu-page) .topbar {
   background: rgba(255, 255, 255, 0.92);
-  border-bottom-color: #ececef;
+  border-bottom: 0;
   color: #111111;
+}
+
+.app-root:has(.moc-menu-page) .topbar-inner {
+  max-width: 1360px;
 }
 
 .app-root:has(.moc-menu-page) .brand,
@@ -1307,7 +1313,7 @@
   overflow: hidden;
   flex-shrink: 0;
   background: #f2f2f3;
-  color: var(--moc-subtle);
+  color: var(--moc-subtle, #8e8e93);
   font-weight: 700;
 }
 

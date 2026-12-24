@@ -26,9 +26,11 @@ import {
 } from '../../lib/format';
 import { useAction, useResource } from '../../lib/hooks';
 import { shakeElement, useTween } from '../../lib/motion';
+import { useMenuImageMap } from '../../lib/useMenuImages';
 import { useNow } from '../../lib/useNow';
 import { useRealtime } from '../../lib/socket';
 import { SplitCheckout } from './SplitCheckout';
+import { DrinkPhoto } from '../customer/menu-ui';
 import { IconCheck, IconPrinter, IconX } from '../../components/Icons';
 import { Modal } from '../../components/Modal';
 
@@ -67,6 +69,7 @@ export function POS({ staff }: { staff: StaffDto }) {
   const resource = useResource<PosOverviewResponse>(
     '/api/service/pos/overview',
   );
+  const menuImages = useMenuImageMap();
   const action = useAction(resource.reload);
   const now = useNow(30_000);
   const [paymentKey] = useState(() => `cafe:last-payment:${staff.id}`);
@@ -688,12 +691,20 @@ export function POS({ staff }: { staff: StaffDto }) {
                         { '--d': `${Math.min(index, 8) * 30}ms` } as CSSProperties
                       }
                     >
-                      <span className="pos-slip-qty">{item.quantity}×</span>
+                      <DrinkPhoto
+                        name={item.name}
+                        imageUrl={menuImages.get(item.menuItemId)}
+                        sizeClass="is-order"
+                        dim={struck}
+                      />
                       <div className="pos-slip-desc">
-                        <div
-                          className={`pos-slip-name${struck ? ' struck' : ''}`}
-                        >
-                          {item.name}
+                        <div className="pos-slip-title-row">
+                          <span className="pos-slip-qty">{item.quantity}×</span>
+                          <div
+                            className={`pos-slip-name${struck ? ' struck' : ''}`}
+                          >
+                            {item.name}
+                          </div>
                         </div>
                         <div className="pos-slip-note">
                           <span
@@ -792,12 +803,28 @@ export function POS({ staff }: { staff: StaffDto }) {
                     className="pos-pending-lines"
                     aria-label="Món trong hóa đơn chờ"
                   >
-                    {pendingInvoice.allocations.map((line) => (
-                      <li key={line.id}>
-                        {line.itemName} × {line.quantity} ·{' '}
-                        {money(line.lineTotalVnd)}
-                      </li>
-                    ))}
+                    {pendingInvoice.allocations.map((line) => {
+                      const matched = order.items.find(
+                        (item) => item.id === line.orderItemId,
+                      );
+                      return (
+                        <li className="pos-pending-line-row" key={line.id}>
+                          <DrinkPhoto
+                            name={line.itemName}
+                            imageUrl={
+                              matched
+                                ? menuImages.get(matched.menuItemId)
+                                : undefined
+                            }
+                            sizeClass="is-order"
+                          />
+                          <span>
+                            {line.itemName} × {line.quantity} ·{' '}
+                            {money(line.lineTotalVnd)}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
 

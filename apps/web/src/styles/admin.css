@@ -924,11 +924,25 @@ body:has(.admin-live),
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   border-radius: 16px;
   background: #f5f5f7;
   border: 0;
   font-size: 0.875rem;
+}
+
+.detail-item-lead {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.detail-item-lead .moc-photo.is-order {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #ffffff;
 }
 
 .detail-item-row p {

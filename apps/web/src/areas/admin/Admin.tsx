@@ -29,6 +29,8 @@ import {
 } from '../../lib/format';
 import { useAction, useResource } from '../../lib/hooks';
 import { shakeElement, useTween } from '../../lib/motion';
+import { useMenuImageMap } from '../../lib/useMenuImages';
+import { DrinkPhoto } from '../customer/menu-ui';
 
 type Tab = 'menu-items' | 'tables' | 'accounts' | 'orders' | 'revenue';
 type Entity = 'menu-items' | 'tables' | 'accounts';
@@ -81,6 +83,7 @@ function TableQr({ table }: { table: TableDto }) {
 
 export function Admin() {
   const [tab, setTab] = useState<Tab>('menu-items');
+  const menuImages = useMenuImageMap();
   const menu = useResource<{ items: MenuItem[] }>(
     '/api/admin/menu-items',
     tab === 'menu-items',
@@ -1231,14 +1234,23 @@ export function Admin() {
             <div className="detail-list">
               {details.items.map((item) => {
                 const st = formatItemStatus(item.status);
+                const cancelled = item.status === 'CANCELLED';
                 return (
                   <div className="detail-item-row" key={item.id}>
-                    <p>
-                      <strong>{item.name}</strong> × {item.quantity} ·{' '}
-                      <span className={`status-pill ${st.tone}`}>
-                        {st.label}
-                      </span>
-                    </p>
+                    <div className="detail-item-lead">
+                      <DrinkPhoto
+                        name={item.name}
+                        imageUrl={menuImages.get(item.menuItemId)}
+                        sizeClass="is-order"
+                        dim={cancelled}
+                      />
+                      <p>
+                        <strong>{item.name}</strong> × {item.quantity} ·{' '}
+                        <span className={`status-pill ${st.tone}`}>
+                          {st.label}
+                        </span>
+                      </p>
+                    </div>
                     <span className="cell-num">
                       {money(item.unitPriceVnd * item.quantity)}
                     </span>
